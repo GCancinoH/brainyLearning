@@ -23,6 +23,50 @@
     "tts": "Tócalos uno por uno y escucha.",
     "lang": "es-MX"
   },
+  "hn.es.0": {
+    "tts": "cero",
+    "lang": "es-MX"
+  },
+  "hn.es.1": {
+    "tts": "uno",
+    "lang": "es-MX"
+  },
+  "hn.es.2": {
+    "tts": "dos",
+    "lang": "es-MX"
+  },
+  "hn.es.3": {
+    "tts": "tres",
+    "lang": "es-MX"
+  },
+  "hn.es.4": {
+    "tts": "cuatro",
+    "lang": "es-MX"
+  },
+  "hn.es.5": {
+    "tts": "cinco",
+    "lang": "es-MX"
+  },
+  "hn.es.6": {
+    "tts": "seis",
+    "lang": "es-MX"
+  },
+  "hn.es.7": {
+    "tts": "siete",
+    "lang": "es-MX"
+  },
+  "hn.es.8": {
+    "tts": "ocho",
+    "lang": "es-MX"
+  },
+  "hn.es.9": {
+    "tts": "nueve",
+    "lang": "es-MX"
+  },
+  "hn.num.0": {
+    "tts": "零",
+    "lang": "zh-CN"
+  },
   "hn.num.1": {
     "tts": "一",
     "lang": "zh-CN"

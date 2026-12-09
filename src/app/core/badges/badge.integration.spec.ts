@@ -59,7 +59,7 @@ function startSession(session: GameSessionService, gameId = 'hanzi-numbers'): vo
       gameId,
       sessionDurationMs: 10 * 60 * 1000,
       requiredCorrectForLevelUp: 5,
-      maxLevel: 12,
+      maxLevel: 20,
       initialLevel: 1,
     },
     4,
@@ -207,8 +207,8 @@ describe('BadgeService + GameSessionService (integración)', () => {
 
   it('subir de nivel al bronce da la insignia del juego; el mundo necesita los cuatro', () => {
     startSession(session);
-    // maxLevel 12 → bronce en el nivel 3; hacen falta dos subidas de nivel (10 aciertos).
-    for (let i = 0; i < 10; i++) playRound(session, { firstTry: true });
+    // catálogo maxLevel 20 → bronce en el nivel 5; hacen falta cuatro subidas (20 aciertos).
+    for (let i = 0; i < 20; i++) playRound(session, { firstTry: true });
 
     const ids = profileState.profile?.badges.map(b => b.id) ?? [];
     expect(ids).toContain('hanzi-numbers.bronze');

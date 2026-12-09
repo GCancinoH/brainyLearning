@@ -202,7 +202,7 @@ describe('HanziSentenceGame (integración)', () => {
         correct: true,
       }),
     );
-    expect(review).toHaveBeenCalledWith(HANZI_SENTENCE_DECK, frame.id, { correct: true, ayuda: 0 });
+    expect(review).toHaveBeenCalledWith(HANZI_SENTENCE_DECK, frame.id, { correct: true, ayuda: 0, facet: 'produce', ms: expect.any(Number) });
     expect(decir).toHaveBeenCalledWith([sayClip(frame.id)]);
 
     // Una segunda comprobación no duplica la ronda.
@@ -238,7 +238,7 @@ describe('HanziSentenceGame (integración)', () => {
     expect(mistake).toHaveBeenCalledWith(
       expect.objectContaining({ contentId: frame.id, mistakeType: 'orden' }),
     );
-    expect(review).toHaveBeenCalledWith(HANZI_SENTENCE_DECK, frame.id, { correct: false, ayuda: 1 });
+    expect(review).toHaveBeenCalledWith(HANZI_SENTENCE_DECK, frame.id, { correct: false, ayuda: 1, facet: 'produce', ms: expect.any(Number) });
   });
 
   it('una ficha colocada se puede devolver a la bandeja', () => {

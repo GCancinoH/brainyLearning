@@ -10,7 +10,7 @@ import { Narrator } from '@core/games/narrator.service';
 import { FirstAttemptGuard } from '@core/learning/first-attempt-guard';
 import { RoundTracker } from '@core/games/round-tracker';
 import { SkillProgressService } from '@core/learning/skill-progress.service';
-import { HANZI_SENTENCE_DECK, SpacedRepetition } from '@core/learning/spaced-repetition';
+import { HANZI_SENTENCE_DECK, SpacedRepetition, Facet } from '@core/learning/spaced-repetition';
 import {
   buildSentenceProblem,
   checkSentenceOrder,
@@ -84,6 +84,8 @@ export class HanziSentenceGame implements OnInit, OnDestroy {
   readonly GAME_ID = SENTENCE_GAME_ID;
   readonly MAX_LEVEL = gameMaxLevel(SENTENCE_GAME_ID);
   readonly deckIcon = '🧩';
+  /** Faceta SRS: produce (componer/ordenar frases) */
+  readonly facet: Facet = 'produce';
   readonly isSix = computed(() => (this.activeProfile()?.age ?? 4) >= 6);
   readonly requiredCorrect = this.isSix() ? 4 : 3;
   readonly starSlots = Array.from({ length: this.requiredCorrect }, (_, i) => i);
@@ -260,7 +262,7 @@ export class HanziSentenceGame implements OnInit, OnDestroy {
     if (modo === 'repaso' && this.frame()) {
       forced = this.frame()!.id;
     } else if (sentenceKnobFor(level).reviewFirst) {
-      forced = this.srs.due(HANZI_SENTENCE_DECK).find(id => poolIds.includes(id));
+      forced = this.srs.dueToday(HANZI_SENTENCE_DECK, { facet: this.facet }).find(id => poolIds.includes(id));
     }
 
     const anterior = this.frame()?.id;
@@ -472,6 +474,8 @@ export class HanziSentenceGame implements OnInit, OnDestroy {
     this.srs.review(HANZI_SENTENCE_DECK, frame.id, {
       correct: primera,
       ayuda: this.dudaDicha ? 1 : 0,
+      ms: Date.now() - this.rondaEmpezadaEn,
+      facet: this.facet
     });
   }
 

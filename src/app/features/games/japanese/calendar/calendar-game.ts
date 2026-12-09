@@ -13,6 +13,7 @@ import { CalendarGameEngine, CalendarQuestion, CalendarActivityType } from '@cor
 import { JapaneseWord } from '@core/learning/learning-content';
 import { gameMaxLevel } from '@core/models/game-catalog';
 import { RoundTracker } from '@core/games/round-tracker';
+import { SpacedRepetition, JAPANESE_VOCAB_DECK, Facet } from '@core/learning/spaced-repetition';
 
 @Component({
   selector: 'calendar-game',
@@ -30,6 +31,7 @@ export class CalendarGameComponent implements OnInit, OnDestroy {
   private readonly contentService = inject(LearningContentService);
   private readonly skillProgress = inject(SkillProgressService);
   private readonly engine = inject(CalendarGameEngine);
+  private readonly srs = inject(SpacedRepetition);
   /** Esfuerzo de la ronda en curso (🎯 primer intento, 🌟 ronda perfecta). */
   private readonly round = new RoundTracker();
 
@@ -187,7 +189,8 @@ export class CalendarGameComponent implements OnInit, OnDestroy {
     const question = this.engine.generateQuestion({
       gameId: this.GAME_ID,
       targetSkills: this.TARGET_SKILLS,
-      category: 'calendar'
+      category: 'calendar',
+      level: this.currentLevel()
     });
 
     if (question) {
@@ -200,15 +203,58 @@ export class CalendarGameComponent implements OnInit, OnDestroy {
   }
 
   // Para kanji-of-day: solo educativo, avanzar automáticamente
+  /** Determina la faceta SRS según el tipo de actividad */
+  private _getFacetForActivityType(type: CalendarActivityType): Facet {
+    switch (type) {
+      case 'kanji-of-day':
+      case 'what-day-today':
+        return 'read'; // ver kanji / elegir día
+      case 'week-order':
+        return 'produce'; // ordenar semana
+      case 'audio-select-day':
+        return 'listen'; // audio → elegir día
+      default:
+        return 'read';
+    }
+  }
+
+  /** Obtiene el contentId para SRS según el tipo de actividad */
+  private _getContentIdForSRS(question: CalendarQuestion): string {
+    switch (question.type) {
+      case 'kanji-of-day':
+        return question.targetDay?.id ?? 'kanji-of-day';
+      case 'week-order':
+        return 'week-order';
+      case 'audio-select-day':
+      case 'what-day-today':
+        return question.audioWord?.id ?? 'calendar-audio';
+      default:
+        return '';
+    }
+  }
+
   onKanjiOfDayContinue(): void {
     const question = this._currentQuestion();
     if (!question || question.type !== 'kanji-of-day') return;
 
+    const responseTimeMs = Date.now() - this._answerStartTime;
+    const isCorrect = true; // Educativo, siempre correcto
+
     // Registrar intento educativo
-    this.engine.recordAttempt(question, { correct: true, responseTimeMs: Date.now() - this._answerStartTime }, {
+    this.engine.recordAttempt(question, { correct: true, responseTimeMs }, {
       gameId: this.GAME_ID,
       targetSkills: this.TARGET_SKILLS,
       category: 'calendar'
+    });
+
+    // SRS: registrar repaso
+    const facet = this._getFacetForActivityType(question.type);
+    const contentId = this._getContentIdForSRS(question);
+    this.srs.review(JAPANESE_VOCAB_DECK, contentId, {
+      correct: isCorrect,
+      ayuda: 0,
+      ms: responseTimeMs,
+      facet
     });
 
     this._localFeedback.set('success');
@@ -247,6 +293,17 @@ export class CalendarGameComponent implements OnInit, OnDestroy {
     };
 
     const isCorrect = this.engine.validateAnswer(question, answer);
+
+    // SRS: registrar repaso
+    const facet = this._getFacetForActivityType(question.type);
+    const contentId = this._getContentIdForSRS(question);
+    const ayuda = isCorrect ? 0 : 1;
+    this.srs.review(JAPANESE_VOCAB_DECK, contentId, {
+      correct: isCorrect,
+      ayuda,
+      ms: responseTimeMs,
+      facet
+    });
 
     if (isCorrect) {
       this._localFeedback.set('success');
@@ -308,6 +365,17 @@ export class CalendarGameComponent implements OnInit, OnDestroy {
     };
 
     const isCorrect = this.engine.validateAnswer(question, answer);
+
+    // SRS: registrar repaso
+    const facet = this._getFacetForActivityType(question.type);
+    const contentId = this._getContentIdForSRS(question);
+    const ayuda = isCorrect ? 0 : 1;
+    this.srs.review(JAPANESE_VOCAB_DECK, contentId, {
+      correct: isCorrect,
+      ayuda,
+      ms: responseTimeMs,
+      facet
+    });
 
     if (isCorrect) {
       this._localFeedback.set('success');

@@ -104,7 +104,7 @@ const JAPANESE_TRANSPORT: JapaneseWord[] = [
   jw('roketto', 'ロケット', ['cohete'], '🚀', 'transport', 4),
   jw('patokaa', 'パトカー', ['patrulla'], '🚓', 'transport', 4),
   jw('kyuukyuusha', 'きゅうきゅうしゃ', ['ambulancia'], '🚑', 'transport', 4, '救急車'),
-  jw('kuruma', 'くるま', ['auto'], '🚲', 'transport', 4, '車'),
+  jw('kuruma', 'くるま', ['auto'], '🚗', 'transport', 4, '車'),
 ];
 
 const JAPANESE_COLORS: JapaneseWord[] = [

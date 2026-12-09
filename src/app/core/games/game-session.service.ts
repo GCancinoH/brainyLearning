@@ -254,6 +254,29 @@ export class GameSessionService implements OnDestroy {
   }
 
   /**
+   * Vacía la racha sin tocar el nivel.
+   *
+   * En el nivel tope no hay `_levelUp` que la vacíe: al llegar a los aciertos requeridos
+   * la tanda se completa, pero el nivel ya no puede subir. Sin esto las estrellas se
+   * quedan llenas para siempre y el juego parece colgado. Lo llama el juego al cerrar
+   * una tanda en el nivel máximo.
+   */
+  resetStreak(): void {
+    const currentState = this._state();
+    if (!currentState || currentState.isTimeUp || currentState.consecutiveCorrect === 0) {
+      return;
+    }
+
+    this._state.update(s => (s ? { ...s, consecutiveCorrect: 0 } : null));
+    this._emitEvent({
+      type: 'streak-update',
+      gameId: currentState.gameId,
+      timestamp: Date.now(),
+      payload: { streak: 0 },
+    });
+  }
+
+  /**
    * Registra un error
    */
   recordIncorrect(): void {

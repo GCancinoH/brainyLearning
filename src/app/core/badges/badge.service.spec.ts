@@ -87,9 +87,9 @@ describe('BadgeService', () => {
     expect(service.queue().filter(b => b.id === 'hanzi-numbers.seed')).toHaveLength(1);
   });
 
-  it('da bronce del juego al subir al nivel 3; el mundo espera a los cuatro juegos', () => {
+  it('da bronce del juego al subir al nivel 5; el mundo espera a los cuatro juegos', () => {
     emit(session, 'session-start');
-    emit(session, 'level-up', 'hanzi-numbers', { newLevel: 3 });
+    emit(session, 'level-up', 'hanzi-numbers', { newLevel: 5 });
 
     const ids = profileState.profile?.badges.map(b => b.id) ?? [];
     expect(ids).toContain('hanzi-numbers.bronze');
@@ -114,7 +114,7 @@ describe('BadgeService', () => {
   it('recupera insignias del progreso guardado al empezar', () => {
     progress.progress = {
       gameId: 'hanzi-numbers',
-      level: 8,
+      level: 12,
       completed: false,
       totalAttempts: 20,
       totalCorrect: 15,
@@ -162,7 +162,7 @@ describe('BadgeService', () => {
   it('al subir de nivel pone delante la insignia de más valor', () => {
     emit(session, 'session-start');
     emit(session, 'answer-correct'); // 🌱
-    emit(session, 'level-up', 'hanzi-numbers', { newLevel: 3 }); // bronce del juego
+    emit(session, 'level-up', 'hanzi-numbers', { newLevel: 5 }); // bronce del juego
 
     service.promoteMostValuable();
     expect(service.current()?.id).toBe('hanzi-numbers.bronze');
@@ -254,7 +254,7 @@ describe('BadgeService', () => {
     emit(session, 'answer-correct', 'hanzi-numbers', { firstTry: true });
 
     const before = profileState.writeCount;
-    emit(session, 'level-up', 'hanzi-numbers', { newLevel: 3 });
+    emit(session, 'level-up', 'hanzi-numbers', { newLevel: 5 });
 
     // level-up gana insignias (escritura) y además vuelca los contadores pendientes.
     expect(profileState.profile?.badgeStats.firstTryCorrect).toBe(2);

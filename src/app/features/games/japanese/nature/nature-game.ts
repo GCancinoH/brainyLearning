@@ -13,6 +13,7 @@ import { NatureGameEngine, NatureQuestion, NatureActivityType } from '@core/lear
 import { JapaneseWord } from '@core/learning/learning-content';
 import { RoundTracker } from '@core/games/round-tracker';
 import { gameMaxLevel } from '@core/models/game-catalog';
+import { SpacedRepetition, JAPANESE_VOCAB_DECK, Facet } from '@core/learning/spaced-repetition';
 
 @Component({
   selector: 'nature-game',
@@ -30,6 +31,7 @@ export class NatureGameComponent implements OnInit, OnDestroy {
   private readonly contentService = inject(LearningContentService);
   private readonly skillProgress = inject(SkillProgressService);
   private readonly engine = inject(NatureGameEngine);
+  private readonly srs = inject(SpacedRepetition);
   /** Esfuerzo de la ronda en curso (🎯 primer intento, 🌟 ronda perfecta). */
   private readonly round = new RoundTracker();
 
@@ -194,7 +196,8 @@ export class NatureGameComponent implements OnInit, OnDestroy {
     const question = this.engine.generateQuestion({
       gameId: this.GAME_ID,
       targetSkills: this.TARGET_SKILLS,
-      category: 'nature'
+      category: 'nature',
+      level: this.currentLevel()
     });
 
     if (question) {
@@ -261,6 +264,47 @@ export class NatureGameComponent implements OnInit, OnDestroy {
 
       // Reproducir audio de la respuesta correcta para reforzar
       setTimeout(() => this.playCorrectAnswerAudio(question), 1000);
+    }
+
+    // SRS: registrar repaso
+    const facet = this._getFacetForActivityType(question.type, question.kanjiQuestion?.modality);
+    const contentId = this._getContentIdForSRS(question);
+    if (contentId) {
+      const ayuda = isCorrect ? 0 : 1;
+      this.srs.review(JAPANESE_VOCAB_DECK, contentId, {
+        correct: isCorrect,
+        ayuda,
+        ms: responseTimeMs,
+        facet
+      });
+    }
+  }
+
+  /** Determina la faceta SRS según el tipo de actividad */
+  private _getFacetForActivityType(type: NatureActivityType, kanjiModality?: string): Facet {
+    switch (type) {
+      case 'kanji-find':
+        if (kanjiModality === 'audio-to-kanji') return 'listen';
+        return 'read';
+      case 'ki-hayashi-mori':
+        return 'produce'; // composición de kanji
+      case 'kanji-detectives':
+      default:
+        return 'read'; // búsqueda visual
+    }
+  }
+
+  /** Obtiene el contentId para SRS según el tipo de actividad */
+  private _getContentIdForSRS(question: NatureQuestion): string {
+    switch (question.type) {
+      case 'kanji-find':
+        return question.kanjiQuestion?.word.id ?? '';
+      case 'ki-hayashi-mori':
+        return 'ki-hayashi-mori';
+      case 'kanji-detectives':
+        return question.targetWord?.id ?? 'kanji-detectives';
+      default:
+        return '';
     }
   }
 

@@ -53,6 +53,27 @@ describe('GameSessionService', () => {
     expect(service.consecutiveCorrect()).toBe(0);
   });
 
+  it('resetStreak vacía la racha en el nivel tope sin bajar de nivel', () => {
+    service.startSession({
+      gameId: 'test',
+      sessionDurationMs: 60_000,
+      requiredCorrectForLevelUp: 3,
+      maxLevel: 2,
+      initialLevel: 2,
+    });
+
+    // Ya está en el tope: los aciertos suben la racha pero no el nivel.
+    service.recordCorrect();
+    service.recordCorrect();
+    service.recordCorrect();
+    expect(service.consecutiveCorrect()).toBe(3);
+    expect(service.currentLevel()).toBe(2);
+
+    service.resetStreak();
+    expect(service.consecutiveCorrect(), 'la tanda se cierra').toBe(0);
+    expect(service.currentLevel(), 'sigue en el tope').toBe(2);
+  });
+
   it('NO borra la sesión que arrancó después de terminar otra', async () => {
     // Regresión: endSession() programa un setTimeout(..., 0) que ponía el estado a null.
     // Si otro componente llamaba a startSession() antes de que corriera ese macrotask,

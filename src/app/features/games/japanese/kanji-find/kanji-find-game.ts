@@ -13,6 +13,7 @@ import { KanjiFindEngine, KanjiQuestion, KanjiModality } from '@core/learning/ka
 import { JapaneseWord, RepresentationType } from '@core/learning/learning-content';
 import { gameMaxLevel } from '@core/models/game-catalog';
 import { RoundTracker } from '@core/games/round-tracker';
+import { SpacedRepetition, JAPANESE_VOCAB_DECK, Facet } from '@core/learning/spaced-repetition';
 
 @Component({
   selector: 'kanji-find-game',
@@ -30,6 +31,7 @@ export class KanjiFindGameComponent implements OnInit, OnDestroy {
   private readonly contentService = inject(LearningContentService);
   private readonly skillProgress = inject(SkillProgressService);
   private readonly engine = inject(KanjiFindEngine);
+  private readonly srs = inject(SpacedRepetition);
   /** Esfuerzo de la ronda en curso (🎯 primer intento, 🌟 ronda perfecta). */
   private readonly round = new RoundTracker();
 
@@ -219,6 +221,20 @@ export class KanjiFindGameComponent implements OnInit, OnDestroy {
     return ['image-to-kanji', 'audio-to-kanji', 'hiragana-to-kanji', 'kanji-to-meaning', 'kanji-to-reading'];
   }
 
+  /** Determina la faceta SRS según la modalidad de la pregunta */
+  private _getFacetForModality(modality: KanjiModality): Facet {
+    switch (modality) {
+      case 'audio-to-kanji':
+        return 'listen'; // oír → elegir kanji
+      case 'image-to-kanji':
+      case 'hiragana-to-kanji':
+      case 'kanji-to-meaning':
+      case 'kanji-to-reading':
+      default:
+        return 'read'; // ver → elegir
+    }
+  }
+
   selectOption(selectedWordId: string): void {
     const sessionState = this.session.state();
     if (sessionState?.isTimeUp || sessionState?.isCompleted) return;
@@ -238,6 +254,16 @@ export class KanjiFindGameComponent implements OnInit, OnDestroy {
     };
 
     const isCorrect = this.engine.validateAnswer(question, answer);
+
+    // SRS: registrar repaso (se hace antes de recordCorrect para que la racha cuente)
+    const facet = this._getFacetForModality(question.modality);
+    const ayuda = isCorrect ? 0 : 1; // 0 = acierto solo, 1 = fallo (se vuelve a oír la correcta)
+    this.srs.review(JAPANESE_VOCAB_DECK, question.word.id, {
+      correct: isCorrect,
+      ayuda,
+      ms: responseTimeMs,
+      facet
+    });
 
     if (isCorrect) {
       this._localFeedback.set('success');

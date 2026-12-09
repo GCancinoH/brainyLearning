@@ -71,13 +71,13 @@ describe('reglas de insignias', () => {
     expect(ids).not.toContain('hanzi-numbers.seed');
   });
 
-  it('subir al nivel 3 da bronce; al 8, plata; al 12, oro', () => {
+  it('subir al nivel 5 da bronce; al 12, plata; al 20, oro', () => {
     const stats = createInitialBadgeStats();
-    expect(evaluateBadgeEvent(event('level-up', 'hanzi-numbers', { newLevel: 3 }), stats, new Set(), ctx))
+    expect(evaluateBadgeEvent(event('level-up', 'hanzi-numbers', { newLevel: 5 }), stats, new Set(), ctx))
       .toContain('hanzi-numbers.bronze');
-    expect(evaluateBadgeEvent(event('level-up', 'hanzi-numbers', { newLevel: 8 }), stats, new Set(), ctx))
+    expect(evaluateBadgeEvent(event('level-up', 'hanzi-numbers', { newLevel: 12 }), stats, new Set(), ctx))
       .toContain('hanzi-numbers.silver');
-    expect(evaluateBadgeEvent(event('level-up', 'hanzi-numbers', { newLevel: 12, isMaxLevel: true }), stats, new Set(), ctx))
+    expect(evaluateBadgeEvent(event('level-up', 'hanzi-numbers', { newLevel: 20, isMaxLevel: true }), stats, new Set(), ctx))
       .toContain('hanzi-numbers.gold');
   });
 
@@ -93,7 +93,7 @@ describe('reglas de insignias', () => {
       event('session-start'),
       stats,
       new Set(),
-      { age: 6, savedProgress: { level: 8, completed: false, totalCorrect: 30 } },
+      { age: 6, savedProgress: { level: 12, completed: false, totalCorrect: 30 } },
     );
     expect(ids).toEqual(expect.arrayContaining(['hanzi-numbers.seed', 'hanzi-numbers.bronze', 'hanzi-numbers.silver']));
     expect(ids).not.toContain('hanzi-numbers.gold');
@@ -143,7 +143,7 @@ describe('reglas de insignias', () => {
   it('el mundo en bronce aparece cuando todos sus juegos tienen bronce', () => {
     const chineseGames = gamesByCategory('chinese');
     const earned = new Set(chineseGames.map(g => gameBadgeId(g.id, 'bronze')));
-    const ids = evaluateBadgeEvent(event('level-up', 'hanzi-numbers', { newLevel: 3 }), createInitialBadgeStats(), earned, ctx);
+    const ids = evaluateBadgeEvent(event('level-up', 'hanzi-numbers', { newLevel: 5 }), createInitialBadgeStats(), earned, ctx);
     expect(ids).toContain(categoryBadgeId('chinese', 'bronze'));
     expect(ids).not.toContain(categoryBadgeId('chinese', 'gold'));
   });

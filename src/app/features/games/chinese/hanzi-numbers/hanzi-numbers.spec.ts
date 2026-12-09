@@ -68,7 +68,11 @@ describe('HanziNumbers (integración)', () => {
    *   quieren jugar a combinar no se encuentren la etapa interrumpida; el propio puente
    *   tiene sus tests, que montan sin esta marca.
    */
-  function mount(age: 4 | 6, level = 1, opts: { recienLlegada?: boolean } = {}): void {
+  function mount(
+    age: 4 | 6,
+    level = 1,
+    opts: { recienLlegada?: boolean; aprender?: boolean } = {},
+  ): void {
     profile = new ProfileStub();
     profile.age = age;
     progress = new ProgressStub();
@@ -93,6 +97,9 @@ describe('HanziNumbers (integración)', () => {
 
     fixture = TestBed.createComponent(HanziNumbers);
     component = fixture.componentInstance;
+    // Los tests ejercitan el juego de niveles aunque el perfil sea de 4 años; la rama
+    // de la lección de hanzis se prueba aparte con `aprender: true`.
+    component.forzarJuego = !opts.aprender;
     fixture.detectChanges();
   }
 
@@ -110,7 +117,12 @@ describe('HanziNumbers (integración)', () => {
     // Las que ya están en la mano (una ronda a medias) cuentan: no se agarran dos veces.
     const usados = new Set<number>(component.agarradas().map(a => a.i));
     const necesitadas = new Map<string, number>();
-    for (const pieza of piezasDe(component.objetivo())) {
+    // En la dirección inversa la bandeja trae dígitos, no hanzis.
+    const piezas =
+      component.direccionCombinar() === 'hanzi-a-numero'
+        ? piezasDe(component.objetivo())
+        : String(component.objetivo()).split('');
+    for (const pieza of piezas) {
       necesitadas.set(pieza, (necesitadas.get(pieza) ?? 0) + 1);
       const enMano = component.agarradas().filter(a => a.p === pieza).length;
       if (enMano >= necesitadas.get(pieza)!) continue;
@@ -254,6 +266,26 @@ describe('HanziNumbers (integración)', () => {
     expect(component.leido(), `${objetivo} = ${piezasDe(objetivo).join('')}`).toBe(objetivo);
     expect(component.feedbackState()).toBe('success');
     expect(component.consecutiveCorrect()).toBe(1);
+  });
+
+  it('nivel 20 · completar la tanda vacía la racha y sigue en el tope', () => {
+    mount(6, 20);
+    const session = TestBed.inject(GameSessionService);
+
+    expect(component.currentLevel(), 'arranca en el tope').toBe(20);
+
+    // Cuatro tandas de 4 aciertos. En el 20 no hay subida de nivel que vacíe la racha:
+    // sin el reset, las estrellas se quedarían llenas para siempre.
+    for (let tanda = 0; tanda < 4; tanda++) {
+      agarrarSolucion();
+      fixture.detectChanges();
+      vi.advanceTimersByTime(2600);
+      fixture.detectChanges();
+    }
+
+    expect(session.currentLevel(), 'no baja ni sube').toBe(20);
+    expect(component.consecutiveCorrect(), 'la tanda se cerró: estrellas vacías').toBe(0);
+    expect(component.isTimeUp(), 'la partida sigue').toBe(false);
   });
 
   it('con todas las piezas puestas y sin leerse, la duda apunta al 十 y no avanza', () => {
@@ -583,10 +615,21 @@ describe('HanziNumbers (integración)', () => {
     ).toBe(3);
   });
 
-  it('2.2 · los 4 años arrancan sin diagnóstico y con la sesión ya montada', () => {
+  it('2.2 · los 4 años arrancan sin diagnóstico y con la sesión ya montada (juego forzado)', () => {
     mount(4, 1);
     expect(component.diagnostico()).toBeNull();
     expect(TestBed.inject(GameSessionService).state(), 'la sesión empieza ya').not.toBeNull();
+  });
+
+  it('4 años · la ruta abre la lección de hanzis 0–9, no el juego de niveles', () => {
+    mount(4, 1, { aprender: true });
+
+    expect(component.modoAprender(), 'la lección manda a los 4 años').toBe(true);
+    expect(TestBed.inject(GameSessionService).state(), 'la lección no monta sesión').toBeNull();
+    expect(
+      fixture.nativeElement.querySelector('hanzi-numbers-aprender'),
+      'el carrusel está en pantalla',
+    ).toBeTruthy();
   });
 
   it('2.2 · quien ya tiene progreso guardado no repite el diagnóstico', () => {
@@ -737,7 +780,7 @@ describe('HanziNumbers (integración)', () => {
     expect(
       revisiones.mock.calls[0]![2],
       '§5.4: con ayuda no sube de caja, pero vuelve mañana',
-    ).toEqual({ correct: true, ayuda: 1 });
+    ).toEqual({ correct: true, ayuda: 1, facet: 'read', ms: expect.any(Number) });
   });
 
   it('3.1 · en combinar, el callejón de orden inválido cuenta como error de orden', () => {
@@ -763,6 +806,8 @@ describe('HanziNumbers (integración)', () => {
     expect(revisiones.mock.calls[0]![2], '§5.4: el callejón vuelve a la caja 1').toEqual({
       correct: false,
       ayuda: 1,
+      facet: 'read',
+      ms: expect.any(Number)
     });
   });
 
@@ -777,12 +822,12 @@ describe('HanziNumbers (integración)', () => {
     const [deck, numero, resultado] = revisiones.mock.calls[0]!;
     expect(deck).toBe('hanzi-numbers');
     expect(numero, 'un recuerdo por número').toBe(String(valorDe(component.respuesta())));
-    expect(resultado, 'sola y sin ayuda: sube de caja').toEqual({ correct: true, ayuda: 0 });
+    expect(resultado, 'sola y sin ayuda: sube de caja').toEqual({ correct: true, ayuda: 0, facet: 'read', ms: expect.any(Number) });
   });
 
   it('3.2 · el número vencido del SRS manda sobre el azar del nivel', () => {
     mount(4, 4);
-    vi.spyOn(TestBed.inject(SpacedRepetition), 'due').mockReturnValue(['15']);
+    vi.spyOn(TestBed.inject(SpacedRepetition), 'dueToday').mockReturnValue(['15']);
     decir.mockClear();
 
     component.generateProblem();
@@ -794,7 +839,7 @@ describe('HanziNumbers (integración)', () => {
     ).toBe(true);
   });
 
-  it('3.4 · a los 6 años, tras un acierto aparece la reflexión de un toque', () => {
+  it('3.4 · tras un acierto no aparece el diálogo: el juego sigue solo', () => {
     mount(6, 3);
 
     component.elegir(component.respuesta());
@@ -802,52 +847,36 @@ describe('HanziNumbers (integración)', () => {
     vi.advanceTimersByTime(1600);
     fixture.detectChanges();
 
-    expect(component.reflecting(), 'espera su toque').toBe(true);
-    expect(component.reflexiones.length, 'tres opciones en el modelo').toBe(3);
-    const overlay = fixture.nativeElement.querySelector('#reflexion-overlay');
-    expect(overlay, 'overlay de reflexión existe').toBeTruthy();
-    expect(overlay?.textContent, 'contiene las tres opciones').toContain('Lo sé de memoria');
-    expect(overlay?.textContent).toContain('Lo conté');
-    expect(overlay?.textContent).toContain('Me ayudó el audio');
+    expect(component.reflecting(), 'sin diálogo que corte la racha').toBe(false);
 
-    component.chooseReflection('nuevo');
+    vi.advanceTimersByTime(1200);
     fixture.detectChanges();
-    expect(component.reflecting(), 'un toque y se va').toBe(false);
-    expect(component.enunciado(), 'y el juego sigue').toBeTruthy();
+    expect(component.feedbackState(), 'y el juego avanza solo').toBe('idle');
+    expect(component.enunciado(), 'con un problema nuevo').toBeTruthy();
   });
 
-  it('3.4 · cada botón hace lo que dice: "repaso" repite el número y "nuevo" trae otro', () => {
-    mount(6, 3);
-    const antes = valorDe(component.respuesta());
-
-    component.elegir(component.respuesta());
-    fixture.detectChanges();
-    vi.advanceTimersByTime(1600);
-    component.chooseReflection('repaso');
-    fixture.detectChanges();
-    expect(valorDe(component.respuesta()), 'el mismo, para contarlo otra vez').toBe(antes);
-
-    component.elegir(component.respuesta());
-    fixture.detectChanges();
-    vi.advanceTimersByTime(1600);
-    component.chooseReflection('nuevo');
-    fixture.detectChanges();
-    expect(valorDe(component.respuesta()), 'uno que no haya salido hoy').not.toBe(antes);
-  });
-
-  it('3.4 · "me ayudó el audio" vuelve a poner el ancla al entrar (N3+)', () => {
-    mount(6, 3);
+  it('3.5 · la consigna suena solo al empezar, no en cada problema (reconocer)', () => {
+    mount(4, 3);
     decir.mockClear();
 
-    component.elegir(component.respuesta());
-    fixture.detectChanges();
-    vi.advanceTimersByTime(1600);
-    component.chooseReflection('ancla');
-    fixture.detectChanges();
+    component.generateProblem();
 
-    const ultima = narraciones().at(-1) ?? '';
-    expect(ultima, 'la consigna').toContain('hn.ask.');
-    expect(ultima, 'y el ancla que ella pidió').toContain('hn.num.');
+    expect(
+      narraciones().some(k => k.includes('hn.ask.')),
+      'sin consigna repetida en la segunda ronda',
+    ).toBe(false);
+  });
+
+  it('3.5 · en combinar la consigna también suena solo al empezar', () => {
+    mount(6, 7);
+    decir.mockClear();
+
+    component.generateProblem();
+
+    expect(
+      narraciones().some(k => k.includes('hn.ask.')),
+      'sin consigna repetida en la segunda ronda',
+    ).toBe(false);
   });
 
   it('3.4 · el diagnóstico no se interrumpe con la reflexión', () => {
@@ -863,25 +892,45 @@ describe('HanziNumbers (integración)', () => {
     expect(component.diagnostico(), 'acabó y siguió a la sesión').toBeNull();
   });
 
-  it('3.4 · al subir de nivel no hay reflexión: el premio es el nivel', () => {
+  it('3.4 · al subir de nivel el premio es el nivel, sin diálogo', () => {
     mount(6, 3);
-    // Cuatro aciertos seguidos suben a los 6 años; los tres primeros reflexionan.
+    // Cuatro aciertos seguidos suben a los 6 años.
     for (let i = 0; i < 3; i++) {
       component.elegir(component.respuesta());
       fixture.detectChanges();
-      vi.advanceTimersByTime(1600);
+      vi.advanceTimersByTime(3000);
       fixture.detectChanges();
-      expect(component.reflecting(), `acierto ${i + 1}: toca reflexionar`).toBe(true);
-      component.chooseReflection('nuevo');
-      fixture.detectChanges();
+      expect(component.reflecting(), `acierto ${i + 1}: sin diálogo`).toBe(false);
     }
     component.elegir(component.respuesta());
     fixture.detectChanges();
-    vi.advanceTimersByTime(1600);
+    vi.advanceTimersByTime(3000);
     fixture.detectChanges();
 
     expect(component.reflecting(), 'con el nivel no se conversa').toBe(false);
     expect(TestBed.inject(GameSessionService).state()?.level, 'subió al 4').toBe(4);
+  });
+
+  it('3.4 · la reflexión aparece una sola vez, al terminar la partida', async () => {
+    mount(6, 3);
+    vi.spyOn(TestBed.inject(SpacedRepetition), 'isIntroduced').mockReturnValue(false);
+
+    TestBed.inject(GameSessionService).endSession('time-up');
+    fixture.detectChanges();
+    await micros();
+    fixture.detectChanges();
+
+    expect(component.reflecting(), 'el cierre pregunta cómo lo hizo').toBe(true);
+    expect(component.reflexiones.length, 'tres opciones en el modelo').toBe(3);
+    const overlay = fixture.nativeElement.querySelector('#reflexion-overlay');
+    expect(overlay, 'overlay de reflexión existe').toBeTruthy();
+    expect(overlay?.textContent, 'contiene las tres opciones').toContain('Lo sé de memoria');
+    expect(overlay?.textContent).toContain('Lo conté');
+    expect(overlay?.textContent).toContain('Me ayudó el audio');
+
+    component.chooseReflection('nuevo');
+    fixture.detectChanges();
+    expect(component.reflecting(), 'un toque y se va').toBe(false);
   });
 
   // ============================================

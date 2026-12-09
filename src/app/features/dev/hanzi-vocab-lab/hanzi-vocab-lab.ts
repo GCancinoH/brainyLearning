@@ -11,6 +11,10 @@ import {
 } from '@features/games/chinese/hanzi-vocab/hanzi-vocab-problem';
 import { HANZI_VOCAB, vocabForDeck, type HanziDeck } from '@core/learning/hanzi-vocab';
 import { LabProfileState, LabProgress } from '../lab-stubs';
+import { ProfileStateService } from '@core/services/profile-state';
+import { GameProgressService } from '@core/games/game-progress.service';
+import { SpacedRepetition } from '@core/learning/spaced-repetition';
+import { SkillProgressService } from '@core/learning/skill-progress.service';
 
 /**
  * LABORATORIO de "Vocabulario Hanzi" (Colores, Animales, Naturaleza, Familia, Acciones, ¿Qué escuchaste?).
@@ -36,6 +40,8 @@ type Deck = HanziDeck | 'listening';
     LabProgress,
     { provide: ProfileStateService, useExisting: LabProfileState },
     { provide: GameProgressService, useExisting: LabProgress },
+    SpacedRepetition,
+    SkillProgressService,
   ],
 })
 export class HanziVocabLab {
@@ -113,10 +119,6 @@ export class HanziVocabLab {
 
   readonly allSolvable = computed(() => this.audit().every(r => r.solvable));
 
-  // Import ProfileStateService for type
-  private readonly _profileStateService = inject(ProfileStateService);
-  private readonly _gameProgressService = inject(GameProgressService);
-
   setDeck(deck: Deck): void {
     this.deck.set(deck);
   }
@@ -146,7 +148,3 @@ export class HanziVocabLab {
     this.router.navigate(['/games/chinese']);
   }
 }
-
-// Needed for providers
-import { ProfileStateService } from '@core/services/profile-state';
-import { GameProgressService } from '@core/games/game-progress.service';

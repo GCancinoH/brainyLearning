@@ -12,7 +12,7 @@ import { SkillProgressService } from '@core/learning/skill-progress.service';
 import { ListeningGameEngine, ListeningQuestion, ListeningEngineConfig } from '@core/learning/listening-engine';
 import { JapaneseWord } from '@core/learning/learning-content';
 import { LevelUpDialog } from '@shared/game-ui/level-up-dialog/level-up-dialog';
-import { SpacedRepetition, JAPANESE_VOCAB_DECK } from '@core/learning/spaced-repetition';
+import { SpacedRepetition, JAPANESE_VOCAB_DECK, Facet } from '@core/learning/spaced-repetition';
 import { WordIntroCarousel } from '@shared/game-ui/word-intro-carousel/word-intro-carousel';
 import { gameMaxLevel } from '@core/models/game-catalog';
 import { RoundTracker } from '@core/games/round-tracker';
@@ -53,6 +53,8 @@ export class ListeningGameComponent implements OnInit, OnDestroy {
   readonly levelUpTarget = signal(1);
   readonly INTRO_BATCH = 4;
   readonly PLAY_BETWEEN_INTROS = 6;
+  /** Faceta para este juego: escuchar → elegir */
+  private readonly facet: Facet = 'listen';
   readonly phase = signal<Phase>('intro');
   /** Aciertos del repaso en curso y meta (cortos: la ronda nunca se alarga por errores) */
   readonly reviewProgress = signal(0);
@@ -226,10 +228,11 @@ export class ListeningGameComponent implements OnInit, OnDestroy {
     const question = this._currentQuestion();
     if (!question) return;
 
+    const responseTimeMs = Date.now() - this._answerStartTime;
     const answer = {
       selectedWordId,
       correct: selectedWordId === question.word.id,
-      responseTimeMs: Date.now() - this._answerStartTime
+      responseTimeMs
     };
 
     if (this.phase() === 'guided') {
@@ -254,6 +257,12 @@ export class ListeningGameComponent implements OnInit, OnDestroy {
         this.audio.playPraise();
         this.later(() => this.nextStep(), 1200);
       }
+      // SRS: acierto solo (sin ayuda en listening game)
+      this.srs.review(JAPANESE_VOCAB_DECK, question.word.id, {
+        correct: true,
+        ms: responseTimeMs,
+        facet: this.facet
+      });
     } else {
       this._localFeedback.set('try-again');
       this.round.markWrong();
@@ -261,6 +270,13 @@ export class ListeningGameComponent implements OnInit, OnDestroy {
       this._disabledOptions.update(list => [...list, selectedWordId]);
       this.audio.playFailure();
       this.later(() => this.playWordAudio(question.word), 800);
+      // SRS: fallo (ayuda = 1 porque se vuelve a oír la palabra)
+      this.srs.review(JAPANESE_VOCAB_DECK, question.word.id, {
+        correct: false,
+        ayuda: 1,
+        ms: responseTimeMs,
+        facet: this.facet
+      });
     }
   }
 
@@ -314,7 +330,7 @@ export class ListeningGameComponent implements OnInit, OnDestroy {
 
   onIntroDone(): void {
     const batch = this.introWords();
-    this.srs.markIntroduced(JAPANESE_VOCAB_DECK, batch.map(w => w.id));
+    this.srs.markIntroduced(JAPANESE_VOCAB_DECK, batch.map(w => w.id), this.facet);
     this._guidedQueue = [...batch].sort(() => Math.random() - 0.5);
     this._gradedSinceIntro = 0;
     this.introWords.set([]);

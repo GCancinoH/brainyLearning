@@ -36,7 +36,10 @@ export const CHINESE_GAMES: ChineseGameInfo[] = [
   {
     id: 'hanzi-numbers',
     category: 'chinese',
-    maxLevel: 12,
+    // 1–6 reconocer, 7–20 combinar. Después del 12 no hay mecánica nueva: los niveles
+    // 13–20 consolidan lo más difícil (la perilla se recorta sola) para que quien ya
+    // domina el juego siga viendo avance en vez de quedarse clavada en el 12.
+    maxLevel: 20,
     title: 'Números Hanzi',
     description: 'Aprende el 1 al 20 y forma números más grandes agarrando sus hanzis',
     icon: '🐉',

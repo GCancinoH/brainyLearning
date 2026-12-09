@@ -47,7 +47,7 @@ import {
   TrayPiece,
 } from '@core/learning/kanji-composition';
 import { SkillProgressService } from '@core/learning/skill-progress.service';
-import { KANJI_COMPOSITION_DECK, SpacedRepetition } from '@core/learning/spaced-repetition';
+import { KANJI_COMPOSITION_DECK, SpacedRepetition, Facet } from '@core/learning/spaced-repetition';
 import {
   CLIP_BASE,
   CLIP_MANIFEST,
@@ -194,6 +194,8 @@ export class KanjiCompose implements OnInit, OnDestroy {
    * kanji-compose.
    */
   readonly SKILL = 'japanese.kanji.composition';
+  /** Faceta SRS: produce (componer/ordenar) */
+  readonly facet: Facet = 'produce';
   readonly requiredCorrect = (this.activeProfile()?.age ?? 6) <= 4 ? 3 : 4;
   readonly starSlots = Array.from({ length: this.requiredCorrect }, (_, i) => i);
 
@@ -736,7 +738,7 @@ export class KanjiCompose implements OnInit, OnDestroy {
       this.recall()?.objetivo.id,
     ].filter((id): id is string => !!id);
     const conocidos = poolFor(edad, this.currentLevel()).filter(
-      id => this.srs.isIntroduced(KANJI_COMPOSITION_DECK, id) && !fuera.includes(id),
+      id => this.srs.isIntroduced(KANJI_COMPOSITION_DECK, id, this.facet) && !fuera.includes(id),
     );
     if (conocidos.length < 2) return null;
     return buildRecallProblem(conocidos, conocidos.length >= 3 ? 3 : 2, Math.random);
@@ -772,7 +774,7 @@ export class KanjiCompose implements OnInit, OnDestroy {
 
     // Solo la primera tirada cuenta para el SRS. Si contasen todas, con dos opciones
     // acabaría subiendo de caja por descarte y no por acordarse.
-    if (!this.recallTirado) this.srs.review(KANJI_COMPOSITION_DECK, id, { correct: true });
+    if (!this.recallTirado) this.srs.review(KANJI_COMPOSITION_DECK, id, { correct: true, facet: this.facet });
     this.recallTirado = true;
     this.recallAcertado.set(id);
     this.audio.playPraise();
@@ -871,7 +873,7 @@ export class KanjiCompose implements OnInit, OnDestroy {
     // §5.4. `poolSplit` separa "nuevo" de "repaso"; esto es lo que hace que ese 40 % de
     // repaso sea repaso **de verdad** y no "algo que ya se vio, elegido al azar". Gana el
     // más atrasado, que es el que se está olvidando.
-    const vencidos = this.srs.due(KANJI_COMPOSITION_DECK);
+    const vencidos = this.srs.dueToday(KANJI_COMPOSITION_DECK, { facet: this.facet });
     const p = buildCompositionProblem(this.currentLevel(), age, Math.random, vencidos);
     this.rondaEmpezadaEn = Date.now();
 
@@ -1009,7 +1011,7 @@ export class KanjiCompose implements OnInit, OnDestroy {
   private async empezarFlash(): Promise<void> {
     const edad = this.activeProfile()?.age ?? 6;
     const conocidos = poolFor(edad, this.currentLevel())
-      .filter(id => this.srs.isIntroduced(KANJI_COMPOSITION_DECK, id))
+      .filter(id => this.srs.isIntroduced(KANJI_COMPOSITION_DECK, id, this.facet))
       .map(id => KANJI_COMPOSITIONS.find(c => c.id === id))
       .filter((k): k is KanjiComposition => !!k);
     if (!conocidos.length) return;
@@ -1939,7 +1941,7 @@ private toTrayPiece(placed: PlacedPiece): TrayPiece {
     const objetivo = this.problem()?.target;
     if (objetivo) {
       const ayuda = this.ladderLevel();
-      this.srs.review(KANJI_COMPOSITION_DECK, objetivo.id, { correct: true, ayuda });
+      this.srs.review(KANJI_COMPOSITION_DECK, objetivo.id, { correct: true, ayuda, ms: Date.now() - this.rondaEmpezadaEn, facet: this.facet });
 
       const profile = this.activeProfile();
       if (profile) {

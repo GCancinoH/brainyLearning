@@ -1,5 +1,10 @@
-<!-- Pantalla de descanso (fin de sesión) -->
-<game-rest-overlay [isVisible]="isTimeUp()" (onBack)="goBack()" />
+<!-- 4 años · Lección de hanzis 0–9: tarjetas + mini-test, sin niveles ni reloj. -->
+@if (modoAprender()) {
+  <hanzi-numbers-aprender (salir)="goBack()" />
+} @else {
+
+<!-- Pantalla de descanso (fin de sesión). Espera a que se cierre la reflexión final. -->
+<game-rest-overlay [isVisible]="isTimeUp() && !reflecting()" (onBack)="goBack()" />
 
 <div class="hanzi-container">
   <!-- ENCABEZADO -->
@@ -199,7 +204,7 @@
     }
 
     <!-- ==================================================== -->
-    <!-- 3.4 · REFLEXIÓN (6 años): un toque, y cada uno cambia algo -->
+    <!-- 3.4 · REFLEXIÓN DE CIERRE: una vez, al terminar       -->
     <!-- ==================================================== -->
     @if (reflecting()) {
       <div id="reflexion-overlay" class="reflexion" role="dialog" aria-label="¿Cómo lo hiciste?">
@@ -238,3 +243,5 @@
     }
   </main>
 </div>
+
+} <!-- @else (juego de niveles) -->

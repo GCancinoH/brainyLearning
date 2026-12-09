@@ -26,7 +26,7 @@ describe('catálogo de juegos', () => {
 
   it('gameMaxLevel lee el nivel del catálogo', () => {
     expect(gameMaxLevel('space-addition')).toBe(20);
-    expect(gameMaxLevel('hanzi-numbers')).toBe(12);
+    expect(gameMaxLevel('hanzi-numbers')).toBe(20);
     expect(gameMaxLevel('japanese-nature')).toBe(15);
     expect(() => gameMaxLevel('no-existe')).toThrow(/Juego desconocido/);
   });

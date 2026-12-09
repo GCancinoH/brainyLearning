@@ -9,7 +9,7 @@ import { FeedbackState, SessionEvent } from '@core/games/game-types';
 import { Narrator } from '@core/games/narrator.service';
 import { FirstAttemptGuard } from '@core/learning/first-attempt-guard';
 import { SkillProgressService } from '@core/learning/skill-progress.service';
-import { HANZI_VOCAB_DECK, SpacedRepetition } from '@core/learning/spaced-repetition';
+import { HANZI_VOCAB_DECK, SpacedRepetition, Facet } from '@core/learning/spaced-repetition';
 import { HANZI_COLORS, HANZI_VOCAB, type HanziDeck, type HanziVocabItem } from '@core/learning/hanzi-vocab';
 import { getProfileDifficultyConfig } from '@core/learning/learning-content';
 import type { RepresentationType } from '@core/learning/learning-content';
@@ -105,6 +105,8 @@ export class HanziVocabGame implements OnInit, OnDestroy {
   readonly GAME_ID = GAME_BY_DECK[this.deck];
   readonly MAX_LEVEL = gameMaxLevel(this.GAME_ID);
   readonly deckIcon = DECK_ICON[this.deck];
+  /** Faceta SRS: listen para listening, read para el resto */
+  readonly facet: Facet = this.deck === 'listening' ? 'listen' : 'read';
   readonly isSix = computed(() => (this.activeProfile()?.age ?? 4) >= 6);
   readonly requiredCorrect = this.isSix() ? 4 : 3;
   readonly starSlots = Array.from({ length: this.requiredCorrect }, (_, i) => i);
@@ -264,7 +266,7 @@ export class HanziVocabGame implements OnInit, OnDestroy {
     if (!this.esPiloto) return true;
     const level = Math.min(this.currentLevel(), VOCAB_MAX_LEVEL);
     const pool = poolFor(this.deck, level);
-    return pool.every(item => this.srs.isIntroduced(HANZI_VOCAB_DECK, item.id));
+    return pool.every(item => this.srs.isIntroduced(HANZI_VOCAB_DECK, item.id, this.facet));
   });
 
   ngOnDestroy(): void {
@@ -336,7 +338,7 @@ export class HanziVocabGame implements OnInit, OnDestroy {
 
     const level = Math.min(this.currentLevel(), VOCAB_MAX_LEVEL);
     const pool = poolFor(this.deck, level);
-    const unintroduced = pool.filter(item => !this.srs.isIntroduced(HANZI_VOCAB_DECK, item.id));
+    const unintroduced = pool.filter(item => !this.srs.isIntroduced(HANZI_VOCAB_DECK, item.id, this.facet));
 
     if (unintroduced.length > 0 && this._gradedSinceIntro >= 4) {
       const batch = unintroduced.slice(0, 4);
@@ -447,7 +449,7 @@ export class HanziVocabGame implements OnInit, OnDestroy {
     }
 
     const p = problema;
-    const esNueva = !this.srs.isIntroduced(HANZI_VOCAB_DECK, p.item.id);
+    const esNueva = !this.srs.isIntroduced(HANZI_VOCAB_DECK, p.item.id, this.facet);
     const mostrarIntro = esNueva && this.deck !== 'listening' && !this.isSix() && !this.esPiloto;
 
     if (mostrarIntro) {
@@ -474,7 +476,7 @@ export class HanziVocabGame implements OnInit, OnDestroy {
     this.vistosHoy.add(p.item.id);
 
     if (esNueva) {
-      this.srs.markIntroduced(HANZI_VOCAB_DECK, [p.item.id]);
+      this.srs.markIntroduced(HANZI_VOCAB_DECK, [p.item.id], this.facet);
     }
 
     const ask = MODE_CLIP[p.mode];
@@ -505,12 +507,12 @@ export class HanziVocabGame implements OnInit, OnDestroy {
    */
   private listeningPoolIds(): readonly string[] {
     const presentadas = HANZI_VOCAB
-      .filter(item => this.srs.isIntroduced(HANZI_VOCAB_DECK, item.id))
+      .filter(item => this.srs.isIntroduced(HANZI_VOCAB_DECK, item.id, this.facet))
       .map(item => item.id);
     if (presentadas.length >= 2) return presentadas;
 
     const semilla = HANZI_COLORS.slice(0, 3).map(item => item.id);
-    this.srs.markIntroduced(HANZI_VOCAB_DECK, semilla);
+    this.srs.markIntroduced(HANZI_VOCAB_DECK, semilla, this.facet);
     return semilla;
   }
 
@@ -568,7 +570,7 @@ export class HanziVocabGame implements OnInit, OnDestroy {
       // Acierto en guiada: éxito, elogio, marca como presentada, avanza cola.
       this.localFeedback.set('success');
       this.showHint.set(false);
-      this.srs.markIntroduced(HANZI_VOCAB_DECK, [target.id]);
+      this.srs.markIntroduced(HANZI_VOCAB_DECK, [target.id], this.facet);
       this._guidedQueue.shift();
       this._gradedSinceIntro = 0;
       void this.narrar(wordClip(target.id)).then(oido => {
@@ -611,7 +613,7 @@ export class HanziVocabGame implements OnInit, OnDestroy {
   /** Fin del carrusel: marca presentadas, inicia fase guiada. */
   private onIntroDone(): void {
     const batch = this.introWords();
-    this.srs.markIntroduced(HANZI_VOCAB_DECK, batch.map(i => i.id));
+    this.srs.markIntroduced(HANZI_VOCAB_DECK, batch.map(i => i.id), this.facet);
     this._guidedQueue = shuffle(batch, Math.random);
     this.introWords.set([]);
     this.phase.set('guided');
@@ -706,6 +708,8 @@ export class HanziVocabGame implements OnInit, OnDestroy {
     this.srs.review(HANZI_VOCAB_DECK, item.id, {
       correct: primera,
       ayuda: this.dudaDicha ? 1 : 0,
+      ms: Date.now() - this.rondaEmpezadaEn,
+      facet: this.facet
     });
   }
 

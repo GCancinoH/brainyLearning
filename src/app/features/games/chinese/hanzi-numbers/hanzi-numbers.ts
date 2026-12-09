@@ -12,12 +12,13 @@ import { Narrator } from '@core/games/narrator.service';
 import { TutorialSeen } from '@core/games/tutorial-seen.service';
 import { FirstAttemptGuard } from '@core/learning/first-attempt-guard';
 import { SkillProgressService } from '@core/learning/skill-progress.service';
-import { HANZI_NUMBERS_DECK, SpacedRepetition } from '@core/learning/spaced-repetition';
+import { HANZI_NUMBERS_DECK, SpacedRepetition, Facet } from '@core/learning/spaced-repetition';
 import type { RepresentationType } from '@core/learning/learning-content';
 import { GameFeedbackComponent } from '@shared/feedback/game-feedback';
 import { GameRestOverlayComponent } from '@shared/game-ui/game-rest-overlay';
 import { RoundTracker } from '@core/games/round-tracker';
 import { CLIP_BASE, CLIP_MANIFEST, PISTA_ICONO, numeroClip } from './hanzi-narration';
+import { HanziNumbersAprender } from './hanzi-numbers-aprender';
 import {
   buildCombinacionProblem,
   buildReconocerProblem,
@@ -75,8 +76,13 @@ const SKILL_COMBINAR = 'chinese.numeros.combinar';
  *     "¿cuál es el hanzi de 7?" y "¿qué número es 七?". Reconocer el glifo y leerlo son
  *     dos habilidades distintas, y con una sola dirección el juego se convertiría en
  *     adivinar cuál de los cuatro es el bonito.
- *  2. **Combinar (niveles 7–12):** se ve un número (35) y hay que AGARRAR de la bandeja
- *     los hanzis que lo recrean **en orden**: 三 → 十 → 五.
+ *  2. **Combinar (niveles 7–20):** se ve un número (35) y hay que AGARRAR de la bandeja
+ *     los hanzis que lo recrean **en orden**: 三 → 十 → 五. Los niveles 13–20 no añaden
+ *     mecánica: repiten lo más difícil para que quien ya domina el juego siga avanzando.
+ *
+ *  Antes de todo eso, a los 4 años manda la lección `HanziNumbersAprender`: tarjetas de
+ *  los dígitos 0–9 con audio y un mini-test por grupo. El juego de combinación para esa
+ *  edad queda para una fase siguiente, después de que esos diez glifos se reconozcan.
  *
  * LA REGLA QUE TODO SOSTIENE: **la lectura es la validación.**
  *
@@ -97,7 +103,7 @@ interface PiezaAgarrada {
 
 @Component({
   selector: 'hanzi-numbers',
-  imports: [CdkDrag, CdkDropList, GameFeedbackComponent, GameRestOverlayComponent],
+  imports: [CdkDrag, CdkDropList, GameFeedbackComponent, GameRestOverlayComponent, HanziNumbersAprender],
   templateUrl: './hanzi-numbers.html',
   styleUrl: './hanzi-numbers.scss',
 })
@@ -114,15 +120,29 @@ export class HanziNumbers implements OnInit, OnDestroy {
 
   readonly activeProfile = this.profileState.activeProfile;
 
+  /**
+   * 4 años · Lección de hanzis 0–9 en vez del juego de niveles.
+   *
+   * La niña de 4 años todavía no lee los glifos ni sabe combinar decenas; el juego de
+   * niveles le pide adivinar. Por ahora la ruta muestra el carrusel de tarjetas con su
+   * mini-test (y celebra al dominar los diez); el juego de combinación para esa edad se
+   * diseñará después. `forzarJuego` lo usan las pruebas para seguir ejercitando el juego
+   * de niveles con edad 4.
+   */
+  readonly modoAprender = signal(false);
+  forzarJuego = false;
+
   // ============================================
   // CONFIGURACIÓN
   // ============================================
 
   readonly GAME_ID = 'hanzi-numbers';
-  /** 1–6 reconocer, 7–12 combinar: seis niveles por etapa. */
+  /** 1–6 reconocer, 7–20 combinar: los niveles 13–20 consolidan lo más difícil. */
   readonly MAX_LEVEL = gameMaxLevel('hanzi-numbers');
   /** A los 4 años, 5 aciertos seguidos son demasiado exigentes */
   readonly requiredCorrect = (this.activeProfile()?.age ?? 4) <= 4 ? 3 : 4;
+  /** Faceta SRS: read (reconocer/leer) */
+  readonly facet: Facet = 'read';
   readonly starSlots = Array.from({ length: this.requiredCorrect }, (_, i) => i);
 
   readonly currentLevel = this.session.currentLevel;
@@ -165,16 +185,18 @@ export class HanziNumbers implements OnInit, OnDestroy {
   readonly diagnostico = signal<{ respuestas: boolean[] } | null>(null);
 
   /**
-   * 3.4 · Reflexión de un toque (6 años): tras cada acierto que NO sube de nivel se
-   * pregunta "¿Cómo lo hiciste?" y el juego espera su toque. La elección no se guarda
-   * —eso es §5.11— pero **cambia el problema que viene**: cada botón hace lo que dice.
+   * 3.4 · Reflexión de cierre: **una sola vez, al terminar la partida**.
+   *
+   * Antes se preguntaba "¿Cómo lo hiciste?" tras cada acierto y cortaba la racha justo
+   * cuando la niña estaba concentrada. Ahora el juego avanza solo y esta pregunta se
+   * deja para el final, cuando ya no hay siguiente problema que interrumpir.
    */
   readonly reflecting = signal(false);
 
   readonly reflexiones = [
-    { que: 'nuevo' as const, emoji: '🧠', text: 'Lo sé de memoria', aria: 'Sacar uno que no haya salido' },
-    { que: 'repaso' as const, emoji: '🖐️', text: 'Lo conté', aria: 'El mismo número otra vez' },
-    { que: 'ancla' as const, emoji: '👂', text: 'Me ayudó el audio', aria: 'Que el audio te acompañe al entrar' },
+    { que: 'nuevo' as const, emoji: '🧠', text: 'Lo sé de memoria', aria: 'Lo sé de memoria' },
+    { que: 'repaso' as const, emoji: '🖐️', text: 'Lo conté', aria: 'Lo conté' },
+    { que: 'ancla' as const, emoji: '👂', text: 'Me ayudó el audio', aria: 'Me ayudó el audio' },
   ];
 
   // ============================================
@@ -249,7 +271,21 @@ export class HanziNumbers implements OnInit, OnDestroy {
    */
   readonly problemaId = signal(0);
 
+  /** Números usados recientemente para evitar repeticiones inmediatas. */
+  private readonly recientes = signal<number[]>([]);
+
+  /** Indica si es el primer problema de la sesión (para instrucciones iniciales). */
+  private primeraVez = true;
+
   private readonly localFeedback = signal<'idle' | 'success'>('idle');
+
+  /** Registra un número en el historial reciente (máx. 5). */
+  private registrarReciente(numero: number): void {
+    this.recientes.update(arr => {
+      const nuevo = [numero, ...arr.filter(n => n !== numero)];
+      return nuevo.slice(0, 5);
+    });
+  }
 
   private destroyed = false;
   private readonly timers = new Set<number>();
@@ -313,17 +349,29 @@ export class HanziNumbers implements OnInit, OnDestroy {
 private unsubscribeEvents?: () => void;
 
   // 4.4 · Al terminar la sesión (tiempo o completado), lanza el ritual Flash
-  // si hay números conocidos (Sabio Long repasa lo aprendido).
+  // si hay números conocidos (Sabio Long repasa lo aprendido) y, después, la
+  // reflexión de cierre.
   private _sesionActiva = false;
+  private _finalizada = false;
   private readonly _flashEffect = effect(() => {
     const s = this.session.state();
     if (!s) return;
     if (s.isTimeUp || s.isCompleted) {
-      if (this._sesionActiva) this.iniciarFlash();
+      if (this._sesionActiva && !this._finalizada) {
+        this._finalizada = true;
+        void this.cerrarSesion();
+      }
     } else if (s.sessionStartedAt) {
       this._sesionActiva = true;
     }
   });
+
+  /** Fin de partida: primero el Flash de repaso, después la reflexión de cierre. */
+  private async cerrarSesion(): Promise<void> {
+    await this.iniciarFlash();
+    if (this.destroyed) return;
+    this.reflecting.set(true);
+  }
 
   constructor() {
     // Fuerza la evaluación del effect en el contexto de inyección
@@ -344,6 +392,14 @@ private unsubscribeEvents?: () => void;
       { type: 'failure', paths: ['audio/failure.wav'], volume: 0.7 },
       { type: 'level-up', paths: ['audio/level-up.wav'], volume: 0.9 },
     ]);
+
+    // 4 años · Primero los diez hanzis; el juego de combinación se diseñará después. La
+    // lección se monta sobre esta misma ruta (no hay pantalla aparte) y no arranca sesión:
+    // no es un juego con tiempo ni niveles, es una presentación con su prueba.
+    if (!this.forzarJuego && (this.activeProfile()?.age ?? 4) <= 4) {
+      this.modoAprender.set(true);
+      return;
+    }
 
     // 2.2 · Un perfil de 6 años que JUGÓ ya tiene progreso guardado y no vuelve a
     // examinarse; solo una recién llegada pasa por las 3 preguntas que deciden su nivel.
@@ -370,6 +426,12 @@ private unsubscribeEvents?: () => void;
     );
 
     this.unsubscribeEvents = this.session.onEvent(e => this.handleSessionEvent(e));
+    // Reiniciar estado de nueva sesión
+    this.primeraVez = true;
+    this.recientes.set([]);
+    this._sesionActiva = false;
+    this._finalizada = false;
+    this.reflecting.set(false);
     this.generateProblem();
   }
 
@@ -420,8 +482,8 @@ private unsubscribeEvents?: () => void;
     if (event.type !== 'level-up') return;
     this.audio.playLevelUp();
     this.triggerConfetti();
-    if (event.payload?.['isMaxLevel']) return;
-
+    // En el nivel máximo NO hay más subidas, pero el juego sigue: segenera otro
+    // problema para que la niña pueda seguir practicando (no se queda atascada).
     this.later(() => {
       if (!this.isOver()) this.generateProblem();
     }, 2500);
@@ -440,7 +502,12 @@ private unsubscribeEvents?: () => void;
 
     // 4.4 · Números "introducidos" en el SRS = conocidos.
     this._flashTanda = numerosParaFlash(this.srs, HANZI_NUMBERS_DECK, tope, 5, Math.random);
-    if (!this._flashTanda.length) return;
+    if (!this._flashTanda.length) {
+      // Sin números conocidos no hay Flash, pero la partida sí terminó: nada debe
+      // quedar bloqueado por un `busy` a medias.
+      this.busy.set(false);
+      return;
+    }
 
     this.localFeedback.set('idle');
     this.hint.set('');
@@ -511,11 +578,13 @@ private unsubscribeEvents?: () => void;
     // 3.2 · Repetición espaciada (mismo motor que kanji-compose): los números vencidos
     // del mazo mandan sobre el azar —el más atrasado primero— pero solo si caben en el
     // tramo del nivel: el repaso no sube de nivel por la puerta trasera.
-    const vencidos = this.srs.due(HANZI_NUMBERS_DECK).map(Number).filter(Number.isInteger);
+    const vencidos = this.srs.dueToday(HANZI_NUMBERS_DECK, { facet: this.facet }).map(Number).filter(Number.isInteger);
 
     if (etapaDeNivel(nivel) === 'reconocer') {
       const tope = topeReconocer(nivel);
-      this.generarReconocer(nivel, this.numeroPara(modo, [1, tope], vencidos), modo === 'ancla');
+      const numero = this.numeroPara(modo, [1, tope], vencidos);
+      if (numero !== undefined) this.registrarReciente(numero);
+      this.generarReconocer(nivel, numero, modo === 'ancla');
       return;
     }
 
@@ -540,23 +609,27 @@ private unsubscribeEvents?: () => void;
     this.rondaEmpezadaEn = Date.now();
     this.ultimoNumero = p.objetivo;
     this.vistosHoy.add(p.objetivo);
+    if (p.objetivo !== undefined) this.registrarReciente(p.objetivo);
     // 2.5 · Sin consigna escrita: el rótulo "Forma" es un icono (en el html) y la frase
     // la dice la voz. Y 2.3 · el objetivo NO se lee en voz alta al entrar: el oído
     // acompaña el montaje (las piezas suenan al tocarlas), no lo entrega hecho. Salvo
     // que ella pida el audio en la reflexión (3.4): entonces el ancla vuelve una vez.
     this.linea.set('');
     // En dirección inversa, el objetivoMostrado ya es el hanzi; narramos la consigna.
-    void this.narrar(
-      this.anclaPedida
-        ? ['hn.ask.combinar', numeroClip(p.objetivo)]
-        : 'hn.ask.combinar',
-    );
+    // La consigna suena SOLO al empezar la partida. Después, el número (ancla) suena
+    // únicamente si se pidió en la reflexión (anclaPedida); si no, silencio.
+    const primera = this.primeraVez;
+    this.primeraVez = false;
+    const clips: string[] = [];
+    if (primera) clips.push('hn.ask.combinar');
+    if (this.anclaPedida) clips.push(numeroClip(p.objetivo));
+    void this.narrar(clips.length > 0 ? clips : null);
   }
 
   /**
    * 3.2 + 3.4 · Qué número toca: primero lo que pidió la reflexión, después el SRS (el
    * más atrasado del tramo), y si no hay memoria —o ya salió todo el tramo— que decida
-   * el azar del nivel (el builder).
+   * el azar del nivel (el builder). Evita repetir números recientes (últimos 5).
    */
   private numeroPara(
     modo: 'nuevo' | 'repaso' | 'ancla' | null,
@@ -565,12 +638,20 @@ private unsubscribeEvents?: () => void;
   ): number | undefined {
     const [min, max] = tramo;
     const enTramo = (n: number): boolean => Number.isInteger(n) && n >= min && n <= max;
+    const recientes = this.recientes();
+    const recientesSet = new Set(recientes);
+
     if (modo === 'repaso' && enTramo(this.ultimoNumero)) return this.ultimoNumero;
     if (modo === 'nuevo') {
       const frescos: number[] = [];
-      for (let n = min; n <= max; n++) if (!this.vistosHoy.has(n)) frescos.push(n);
+      for (let n = min; n <= max; n++) {
+        if (!this.vistosHoy.has(n) && !recientesSet.has(n)) frescos.push(n);
+      }
       if (frescos.length > 0) return frescos[Math.floor(Math.random() * frescos.length)];
     }
+    const candidato = vencidos.find(n => enTramo(n) && !recientesSet.has(n));
+    if (candidato !== undefined) return candidato;
+    // Fallback: si todos los vencidos son recientes, usar el primero válido
     return vencidos.find(enTramo);
   }
 
@@ -591,6 +672,7 @@ private unsubscribeEvents?: () => void;
     this.rondaEmpezadaEn = Date.now();
     this.ultimoNumero = p.numero;
     if (!this.diagnostico()) this.vistosHoy.add(p.numero);
+    if (p.numero !== undefined) this.registrarReciente(p.numero);
     // 2.5 · La consigna no se escribe para quien aún no lee: son iconos de dirección —
     // ¿qué se muestra y qué se elige— y la frase la dice la voz al entrar.
     this.linea.set(p.direccion === 'numero-a-hanzi' ? '🔢➡️🔤' : '🔤➡️🔢');
@@ -600,7 +682,16 @@ private unsubscribeEvents?: () => void;
     // número: si lo dijera, tocar hasta oír lo igual resolvería el problema sin mirar
     // el glifo, que es justamente lo que el juego enseña. Salvo que ella lo pida en la
     // reflexión (3.4): pedir ayuda y recibirla es aprender, no hacer trampa.
-    void this.narrar(nivel <= 2 || ancla ? [ask, numeroClip(p.numero)] : ask);
+    // 3.5 · La consigna suena SOLO al empezar la partida: después de cada acierto
+    // basta con el número (y el elogio). Repetir la instrucción cada ronda rompe la
+    // concentración. El número (ancla N1–N2) sigue sonando según la regla original.
+    const primera = this.primeraVez;
+    this.primeraVez = false;
+    const conAncla = nivel <= 2 || ancla;
+    const clips: string[] = [];
+    if (primera) clips.push(ask);
+    if (conAncla) clips.push(numeroClip(p.numero));
+    void this.narrar(clips.length > 0 ? clips : null);
   }
 
   // ============================================
@@ -786,19 +877,24 @@ private unsubscribeEvents?: () => void;
       return;
     }
 
-    // 3.4 · A los 6 años, una reflexión de un toque en lugar del avance automático:
-    // el juego espera su respuesta y ella decide qué viene. Los 4 años y el
-    // diagnóstico siguen con el avance de siempre —el diagnóstico mide el primer
-    // toque de 3 preguntas, no es el momento de preguntarle cómo lo hizo—.
-    if ((this.activeProfile()?.age ?? 4) >= 6 && !diag) {
-      this.later(() => {
-        if (!this.isOver()) this.reflecting.set(true);
-      }, 1600);
-    } else {
-      this.later(() => {
-        if (!this.isOver()) this.generateProblem();
-      }, 2600);
-    }
+    // A partir de aquí el juego avanza solo: tras el acierto solo suena el número (y
+    // el elogio). La reflexión "¿Cómo lo hiciste?" quedó para el cierre de la partida,
+    // no para cada ronda: interrumpía la concentración justo cuando estaba en racha.
+    //
+    // En el nivel tope (20) no hay `_levelUp` que vacíe la racha: si no se hiciera,
+    // las estrellas quedarían llenas para siempre y el juego parecería colgado. Al
+    // completar otra tanda se vacía la racha y se celebra, sin bajar de nivel.
+    const enTope =
+      this.currentLevel() >= this.MAX_LEVEL &&
+      this.consecutiveCorrect() >= this.requiredCorrect;
+    this.later(() => {
+      if (this.isOver()) return;
+      if (enTope) {
+        this.session.resetStreak();
+        this.triggerConfetti();
+      }
+      this.generateProblem();
+    }, 2600);
   }
 
   /**
@@ -870,6 +966,8 @@ private unsubscribeEvents?: () => void;
     this.srs.review(HANZI_NUMBERS_DECK, String(numero), {
       correct: etapa === 'reconocer' ? this.primerIntento() === true : this.callejones === 0,
       ayuda: this.dudaDicha ? 1 : 0,
+      ms: Date.now() - this.rondaEmpezadaEn,
+      facet: this.facet
     });
   }
 
@@ -943,6 +1041,12 @@ private unsubscribeEvents?: () => void;
    * **cambia algo** —una pregunta cuyos botones hacen todos lo mismo no es pregunta.
    */
   chooseReflection(que: 'nuevo' | 'repaso' | 'ancla'): void {
+    // Reflexión de cierre: la partida ya terminó y no hay siguiente problema; el toque
+    // solo cierra el diálogo.
+    if (this._finalizada) {
+      this.reflecting.set(false);
+      return;
+    }
     // Sin guard de `busy`: el problema acaba de terminar y `busy` sigue true hasta el
     // siguiente `generateProblem` —que es justo lo que este toque pide.
     if (this.isOver()) return;
@@ -1036,6 +1140,9 @@ private unsubscribeEvents?: () => void;
   }
 
   private isOver(): boolean {
+    // `_finalizada` cubre el instante en que la sesión ya se cerró pero el servicio
+    // limpia su estado: evita que un toque tardío reanude la partida.
+    if (this._finalizada) return true;
     const s = this.session.state();
     return !!(s?.isTimeUp || s?.isCompleted);
   }

@@ -1,0 +1,122 @@
+<div class="aprender-container">
+  <!-- ENCABEZADO -->
+  <header class="game-header">
+    <button class="back-btn" type="button" (click)="goBack()">⬅️ Menú</button>
+
+    <div class="aprender-badge" role="img" aria-label="Aprender los números">
+      🀄
+    </div>
+
+    <!-- Los diez dígitos: lo dominado se enciende. Es el mapa de progreso de la lección. -->
+    <div
+      class="dominados"
+      role="img"
+      [attr.aria-label]="'Hanzis dominados: ' + dominados() + ' de 10'"
+    >
+      @for (h of HANZIS; track h.numero) {
+        <span class="dominado" [class.on]="mastered().has(h.numero)" lang="zh-CN">
+          {{ h.hanzi }}
+        </span>
+      }
+    </div>
+  </header>
+
+  <main class="aprender-board">
+    @switch (fase()) {
+      <!-- ============================================ -->
+      <!-- TARJETA: un hanzi, su sonido y su número       -->
+      <!-- ============================================ -->
+      @case ('tarjeta') {
+        @let n = tarjetaActual();
+        @if (n !== null) {
+          <div class="puntos" aria-hidden="true">
+            @for (t of tarjetas(); track t) {
+              <span class="punto" [class.on]="$index <= tarjetaIndex()"></span>
+            }
+          </div>
+
+          <button
+            class="tarjeta"
+            type="button"
+            (click)="repetirTarjeta()"
+            [attr.aria-label]="'Tarjeta ' + hanziDe(n) + ': escuchar otra vez'"
+          >
+            <span class="tarjeta-hanzi" lang="zh-CN">{{ hanziDe(n) }}</span>
+            <span class="tarjeta-numero">{{ n }}</span>
+            <span class="tarjeta-speaker" aria-hidden="true">🔊</span>
+          </button>
+
+          <button class="siguiente-btn" type="button" (click)="siguienteTarjeta()">
+            {{ esUltimaTarjeta() ? '¡A probar! 🎯' : 'Siguiente ▶' }}
+          </button>
+        }
+      }
+
+      <!-- ============================================ -->
+      <!-- MINI-TEST: se ve el hanzi y se toca el número  -->
+      <!-- ============================================ -->
+      @case ('test') {
+        @let p = preguntaActual();
+        @if (p !== null) {
+          <p class="test-titulo" aria-hidden="true">¿Qué número es?</p>
+
+          <div class="test-hanzi" lang="zh-CN" aria-live="polite">{{ hanziDe(p) }}</div>
+
+          <div class="test-opciones">
+            @for (o of opciones(); track o) {
+              <button
+                class="test-opcion"
+                type="button"
+                [class.test-opcion--no]="descartadas().has(o)"
+                [class.test-opcion--si]="correcta() === o"
+                (click)="elegir(o)"
+                [attr.aria-label]="'Opción ' + o"
+              >
+                {{ o }}
+              </button>
+            }
+          </div>
+        }
+      }
+
+      <!-- ============================================ -->
+      <!-- GRUPO DOMINADO                                -->
+      <!-- ============================================ -->
+      @case ('lote-listo') {
+        <div class="celebra" role="dialog" aria-label="Grupo aprendido">
+          <div class="celebra-emoji" aria-hidden="true">🎉</div>
+          <div class="celebra-hanzis">
+            @for (n of logro(); track n) {
+              <span lang="zh-CN">{{ hanziDe(n) }}</span>
+            }
+          </div>
+          <p class="celebra-texto">¡Muy bien!</p>
+          <button class="siguiente-btn" type="button" (click)="siguienteLote()">
+            Siguiente ▶
+          </button>
+        </div>
+      }
+
+      <!-- ============================================ -->
+      <!-- TODO DOMINADO                                 -->
+      <!-- ============================================ -->
+      @case ('todo-listo') {
+        <div class="celebra celebra--final" role="dialog" aria-label="Todos los números aprendidos">
+          <div class="celebra-emoji" aria-hidden="true">🐉🎉</div>
+          <div class="celebra-hanzis celebra-hanzis--todos">
+            @for (h of HANZIS; track h.numero) {
+              <span lang="zh-CN">{{ h.hanzi }}</span>
+            }
+          </div>
+          <p class="celebra-texto">¡Ya sabes los números del 0 al 9!</p>
+          <div class="celebra-acciones">
+            <button class="siguiente-btn" type="button" (click)="repasarTodo()">
+              🔁 Repasar
+            </button>
+            <button class="menu-btn" type="button" (click)="goBack()">🏠 Menú</button>
+          </div>
+        </div>
+      }
+    }
+  </main>
+</div>

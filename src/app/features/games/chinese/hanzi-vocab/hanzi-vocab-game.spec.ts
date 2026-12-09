@@ -8,7 +8,7 @@ import { GameSessionService } from '@core/games/game-session.service';
 import { GameAudioService } from '@core/games/game-audio.service';
 import { Narrator } from '@core/games/narrator.service';
 import { SkillProgressService } from '@core/learning/skill-progress.service';
-import { HANZI_VOCAB_DECK, SpacedRepetition } from '@core/learning/spaced-repetition';
+import { HANZI_VOCAB_DECK, SpacedRepetition, Facet } from '@core/learning/spaced-repetition';
 import { installMemoryStorage } from '@core/testing/memory-storage';
 import { HANZI_COLORS, HANZI_VOCAB } from '@core/learning/hanzi-vocab';
 import { DUDA_OYE, wordClip } from './hanzi-vocab-narration';
@@ -90,12 +90,14 @@ describe('HanziVocabGame (integración)', () => {
     });
     TestBed.inject(GameAudioService).setEnabled(false);
     const srs = TestBed.inject(SpacedRepetition);
+    // Faceta según el mazo: 'listen' para listening, 'read' para el resto
+    const facet = deck === 'listening' ? 'listen' : 'read';
     if (opts.listeningPool) {
-      srs.markIntroduced(HANZI_VOCAB_DECK, [...opts.listeningPool]);
+      srs.markIntroduced(HANZI_VOCAB_DECK, [...opts.listeningPool], facet);
     } else if (deck !== 'listening') {
       // Pre-introducir las palabras del pool para evitar la tarjeta de intro en tests.
       const pool = poolFor(deck, level);
-      srs.markIntroduced(HANZI_VOCAB_DECK, pool.map(i => i.id));
+      srs.markIntroduced(HANZI_VOCAB_DECK, pool.map(i => i.id), facet);
     }
     // La narración en jsdom no suena y su espera es con reloj real.
     decir = vi.spyOn(TestBed.inject(Narrator), 'say').mockResolvedValue(true);
@@ -243,7 +245,7 @@ describe('HanziVocabGame (integración)', () => {
     expect(revisiones, 'el SRS se anota una vez').toHaveBeenCalledTimes(1);
     expect(revisiones.mock.calls[0]![0]).toBe(HANZI_VOCAB_DECK);
     expect(revisiones.mock.calls[0]![1]).toBe(component.palabra()!.id);
-    expect(revisiones.mock.calls[0]![2]).toEqual({ correct: false, ayuda: 1 });
+    expect(revisiones.mock.calls[0]![2]).toEqual({ correct: false, ayuda: 1, facet: 'read', ms: expect.any(Number) });
   });
 
   it('un doble toque no suma dos aciertos', async () => {

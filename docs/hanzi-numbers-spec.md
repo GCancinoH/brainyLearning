@@ -16,11 +16,22 @@ el distintivo de arriba cambia solo al subir.
 | Etapa | Niveles | Qué se hace | Rango |
 |---|---|---|---|
 | 🔤 **Reconocer** | 1–6 | Se ve un número y se elige su hanzi — **o al revés**: *"¿qué número es 七?"* | 1–20 |
-| 🧩 **Combinar** | 7–12 | Se ve un número (35) y hay que **agarrar** de la bandeja los hanzis que lo recrean, **en orden**: 三 → 十 → 五 | 4 años: 11–30 · 6 años: hasta 99 |
+| 🧩 **Combinar** | 7–20 | Se ve un número (35) y hay que **agarrar** de la bandeja los hanzis que lo recrean, **en orden**: 三 → 十 → 五 | 4 años: 11–30 · 6 años: hasta 99 |
+
+Los niveles **13–20** no añaden mecánica nueva: repiten la perilla más difícil del 12 (la tabla
+se recorta sola) y alternan la dirección. Están para que quien ya domina el juego siga viendo
+avance en vez de quedarse clavada en el 12.
 
 La dirección de la etapa 1 se alterna a propósito: reconocer el glifo y **leerlo** son dos
 habilidades distintas, y con una sola dirección el juego se convertiría en adivinar cuál de
 los cuatro es el bonito.
+
+> **4 años · antes de la escalera.** La ruta abre una lección de tarjetas con los hanzis
+> **0–9**: audio chino (el hanzi) y después español (el número), en grupos de 3–4, cada grupo
+> con un mini-test de «se ve el hanzi, se toca el número». Un grupo se da por dominado cuando
+> sus hanzis se aciertan al primer toque; si no, se vuelven a ver y se repite el test solo con
+> los que fallaron. Al dominar los diez, la lección lo celebra y ofrece repasar; el juego de
+> combinación para 4 años queda para una fase siguiente.
 
 ---
 

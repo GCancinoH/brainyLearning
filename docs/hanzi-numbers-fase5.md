@@ -30,7 +30,7 @@
 ---
 
 ## 4. Cuantificadores (两 vs 二) — nivel avanzado
-- Nuevo modo "Cuantificadores" (desbloqueable tras nivel 12).
+- Nuevo modo "Cuantificadores" (desbloqueable tras nivel 20).
 - Enseña la distinción: **二** (número puro, ordinal) vs **两** (cuantificador: 两个, 两岁, 两本书).
 - Ejercicios: "¿二 o 两? — 两岁 ✓ / 二岁 ✗".
 - Reutiliza `TracingCanvas` para trazar 两.

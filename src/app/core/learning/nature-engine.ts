@@ -51,6 +51,7 @@ export interface NatureEngineConfig {
   targetSkills: string[];
   category: 'nature';
   allowedActivityTypes?: NatureActivityType[];
+  level?: number;
 }
 
 // ============================================
@@ -145,7 +146,7 @@ export class NatureGameEngine {
 
     const age = profile.age;
     const profileConfig = this.contentService.activeProfileConfig();
-    const level = 1; // TODO: obtener del GameSessionService
+    const level = config.level ?? 1;
 
     // Determinar tipos de actividad permitidos
     const allowedTypes = this._getAllowedActivityTypes(age, profileConfig, level, config.allowedActivityTypes);

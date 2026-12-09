@@ -57,6 +57,11 @@ Fichero: `src/app/core/learning/hanzi-numbers-problem.ts` (+ specs).
 
   (Los rangos exactos se afinan en implementación; la **regla** es lo importante: hoy los niveles
   7–12 de los 4 años son idénticos y los 9–12 de los 6 años también.)
+  > **Corrección (dic):** el techo del catálogo subió de 12 a **20**. Los niveles 13–20 no
+  > agregan contenido: `perillaCombinar` se recorta al 12 y la dirección alterna por paridad.
+  > Además, a los 4 años la ruta **ya no entra al juego de niveles**: abre la lección de
+  > tarjetas 0–9 con audio y mini-test (`HanziNumbersAprender`). El juego de combinación
+  > para esa edad queda para una fase siguiente, después de dominar los diez glifos.
 - **Invariantes que NO se tocan:** bandeja sin segundo `十` salvo que la escritura lo pida;
   `leer()` sigue siendo la validación (sin "incorrecto"); brute-force de unicidad en specs.
 
@@ -203,6 +208,11 @@ números difíciles vuelven a aparecer; la reflexión es de un toque.
 - **3.3** Distractores intencionales N1–N4 (comparten glifo primero, estilo `distractoresFor`); N5 vecinos / N6 trampa intactos.
 - **3.4** Reflexión de un toque (6 años, post-acierto sin level-up, no en diagnóstico): velo `.reflexion`, 3 botones con `aria-label`, cada uno hace lo que dice (nuevo / repaso / ancla) y no se persiste (eso es §5.11).
 - **Verificación lab**: suite 4 baseline / 383 passed, `ng build` limpio, 0 consola en :4213 (perfil 6 años: diagnóstico sin reflexión → sesión con reflexión funcional; perfil 4 años: sin reflexión, auto-avance 2600 ms; SRS reaparece número vencido; storage muestra intentos y errores reales).
+- **Corrección (dic)**: la reflexión dejó de aparecer tras cada acierto —interrumpía la
+  concentración—; ahora el juego avanza solo (solo suena el número y el elogio) y el
+  diálogo «¿Cómo lo hiciste?» aparece **una vez al terminar la partida**. Además, la
+  consigna de voz (`hn.ask.*`) suena **solo en el primer problema de la sesión**: antes se
+  repetía en cada ronda. El número (ancla N1–N2) mantiene su regla.
 
 ---
 

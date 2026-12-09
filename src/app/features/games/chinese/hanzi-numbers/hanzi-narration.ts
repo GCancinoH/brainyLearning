@@ -34,8 +34,31 @@ export interface ClipSpec {
 /** Clave del clip que pronuncia un número en chino. 35 → `hn.num.35` */
 export const numeroClip = (n: number): ClipKey => `hn.num.${n}`;
 
+/** Clave del clip que dice un número en español. 5 → `hn.es.5` */
+export const esNumeroClip = (n: number): ClipKey => `hn.es.${n}`;
+
 /** Los 1–99, que es todo lo que el juego puede nombrar en voz alta. */
 export const NUMEROS: readonly number[] = Array.from({ length: 99 }, (_, i) => i + 1);
+
+/**
+ * 4 años · Aprender los hanzis 0–9.
+ *
+ * El audio de una tarjeta dice primero el hanzi en chino y después el número en español:
+ * forma, sonido y significado en la misma frase. El 0 no sale en la etapa de combinar,
+ * pero la niña de 4 años lo aprende desde el principio (10 → 零 + 十).
+ */
+export const PALABRAS_ES: Readonly<Record<number, string>> = {
+  0: 'cero',
+  1: 'uno',
+  2: 'dos',
+  3: 'tres',
+  4: 'cuatro',
+  5: 'cinco',
+  6: 'seis',
+  7: 'siete',
+  8: 'ocho',
+  9: 'nueve',
+};
 
 /** Palabras que un juego con método Zvonkin no puede pronunciar nunca. */
 export const FORBIDDEN_IN_NARRATION = [
@@ -99,6 +122,17 @@ export const CLIP_MANIFEST: Record<ClipKey, ClipSpec> = {
   ),
   ...Object.fromEntries(
     NUMEROS.map(n => [numeroClip(n), { tts: hanziPara(n), lang: 'zh-CN' as const }]),
+  ),
+  // El 0 no entra en el 1–99 del juego de niveles, pero el carrusel de 4 años enseña
+  // los diez dígitos: 零 es su hanzi canónico.
+  [numeroClip(0)]: { tts: '零', lang: 'zh-CN' },
+  // El español de los números del carrusel: sin estos clips, el TTS de reserva diría
+  // una frase del manifiesto equivocada (o nada).
+  ...Object.fromEntries(
+    Object.entries(PALABRAS_ES).map(([n, tts]) => [
+      esNumeroClip(Number(n)),
+      { tts, lang: 'es-MX' as const },
+    ]),
   ),
 };
 
