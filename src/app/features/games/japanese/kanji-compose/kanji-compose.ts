@@ -13,12 +13,12 @@ import {
 } from '@angular/core';
 import { Router } from '@angular/router';
 import { CdkDrag, CdkDragEnd } from '@angular/cdk/drag-drop';
+import { CdkTrapFocus } from '@angular/cdk/a11y';
 import confetti from 'canvas-confetti';
 import { ProfileStateService } from '@core/services/profile-state';
 import { GameSessionService } from '@core/games/game-session.service';
 import { GameAudioService } from '@core/games/game-audio.service';
 import { GameProgressService } from '@core/games/game-progress.service';
-import { SpeechService } from '@core/services/speech.service';
 import { SessionEvent } from '@core/games/game-types';
 import { Narrator } from '@core/games/narrator.service';
 import { GameFeedbackComponent } from '@shared/feedback/game-feedback';
@@ -38,9 +38,9 @@ import {
   KanjiComposition,
   KANJI_COMPOSITIONS,
   pickLine,
+  pickSocraticLine,
   pieceData,
   poolFor,
-  poolSplit,
   RecallProblem,
   shuffle,
   SocraticMoment,
@@ -149,11 +149,13 @@ interface PlacedPiece {
   trayId: string;
   kanji: string;
   emoji: string;
+  /** Si la pieza pertenece al objetivo (true) o es un distractor (false). */
+  correct: boolean;
 }
 
 @Component({
   selector: 'kanji-compose',
-  imports: [CdkDrag, GameFeedbackComponent, GameRestOverlayComponent, GhostHand, PositionLab],
+  imports: [CdkDrag, CdkTrapFocus, GameFeedbackComponent, GameRestOverlayComponent, GhostHand, PositionLab],
   templateUrl: './kanji-compose.html',
   styleUrl: './kanji-compose.scss',
 })
@@ -171,7 +173,6 @@ export class KanjiCompose implements OnInit, OnDestroy {
   private readonly session = inject(GameSessionService);
   private readonly audio = inject(GameAudioService);
   private readonly progress = inject(GameProgressService);
-  private readonly speech = inject(SpeechService);
   /** §5.4: qué kanji le toca repasar y cuándo vuelve a salir. */
   private readonly srs = inject(SpacedRepetition);
   /** Kanji-compose era el único juego japonés que no anotaba nada en las skills. */
@@ -196,12 +197,17 @@ export class KanjiCompose implements OnInit, OnDestroy {
   readonly SKILL = 'japanese.kanji.composition';
   /** Faceta SRS: produce (componer/ordenar) */
   readonly facet: Facet = 'produce';
+  /** Faceta SRS para el modo Reconocer (escuchar y elegir). */
+  private readonly RECOGNIZE_FACET: Facet = 'listen';
+  /** Faceta SRS para el modo Dibujar (trazar kanji completo). */
+  private readonly WRITE_FACET: Facet = 'write';
   readonly requiredCorrect = (this.activeProfile()?.age ?? 6) <= 4 ? 3 : 4;
   readonly starSlots = Array.from({ length: this.requiredCorrect }, (_, i) => i);
 
   readonly currentLevel = this.session.currentLevel;
   readonly consecutiveCorrect = this.session.consecutiveCorrect;
   readonly isTimeUp = this.session.isTimeUp;
+  readonly isCompleted = this.session.isCompleted;
 
   /** Persona que guía: Aki, en el Planeta Sakura */
   readonly guide = computed(() => ({
@@ -278,8 +284,10 @@ export class KanjiCompose implements OnInit, OnDestroy {
   readonly recallAcertado = signal<string | null>(null);
   /** Aciertos que faltan antes de pasar a jugar. */
   private recallRestantes = 2;
-  /** Si ya ha tirado en el problema actual: solo la primera tirada cuenta para el SRS. */
-  private recallTirado = false;
+  /** Cuándo empezó el problema de reconocimiento actual (para medir ms de respuesta). */
+  private recallEmpezadoEn = 0;
+  /** Si ya se registró el primer intento en el SRS (evita doble registro). */
+  private recallPrimerIntentoHecho = false;
 
   /**
    * El kanji que está en pantalla en el ritual Flash (§5.9), o `null` si no hay.
@@ -381,6 +389,8 @@ export class KanjiCompose implements OnInit, OnDestroy {
   private readonly ladder = new HintLadder(configForAge(this.activeProfile()?.age ?? 6));
 
   readonly ladderLevel = signal<LadderLevel>(0);
+  /** Nivel de ayuda alcanzado durante la composición (para el SRS). Se captura antes de resetear. */
+  private ayudaDeRonda: LadderLevel = 0;
 
   /**
    * Tutorial de tres tiempos, la primera vez por perfil y modo: **esto es → mira cómo →
@@ -524,9 +534,7 @@ export class KanjiCompose implements OnInit, OnDestroy {
     () => this.placed().length > 0 && this.placed().every(Boolean),
   );
   readonly feedbackState = computed(() => {
-    const s = this.session.state();
-    if (!s) return 'idle';
-    if (s.isCompleted || s.isTimeUp) return 'game-over';
+    if (this.session.isCompleted() || this.session.isTimeUp()) return 'game-over';
     return this.localFeedback();
   });
 
@@ -589,6 +597,10 @@ export class KanjiCompose implements OnInit, OnDestroy {
   private readonly DEMO_MS = 4600;
   private readonly canvasRef = viewChild<ElementRef<HTMLCanvasElement>>('canvas');
   private readonly timers = new Set<ReturnType<typeof setTimeout>>();
+  /** Generación del tutorial actual: se incrementa al saltar para invalidar timers pendientes. */
+  private tutorialGen = 0;
+  /** Generación del onboarding de dibujo: se incrementa al saltar para invalidar timers pendientes. */
+  private drawOnboardingGen = 0;
   private unsubscribeEvents?: () => void;
   private destroyed = false;
   private lastDragEnd = 0;
@@ -599,6 +611,19 @@ export class KanjiCompose implements OnInit, OnDestroy {
   private clearPromptTimer: ReturnType<typeof setTimeout> | null = null;
   /** Cuándo empezó la ronda en curso, para anotar cuánto tardó (§5.11). */
   private rondaEmpezadaEn = 0;
+  /** Nivel del problema actual (para registrar difficulty correcto). */
+  private nivelDeRonda = 1;
+  /** Cuándo empezó la fase de composición (para responseTimeMs más preciso). */
+  private composeStartedAt = 0;
+  /** Cuándo empezó la fase de dibujo (para responseTimeMs de la faceta write). */
+  private drawStartedAt = 0;
+  /** Nivel de ayuda alcanzado durante el dibujo (para la faceta write). */
+  private drawHelpLevel: LadderLevel = 0;
+  /** Fallos de marco lleno en esta ronda (para política SRS KC-10). */
+  private fullFrameFailures = 0;
+  /** Rondas completadas desde la última reflexión (KC-15). */
+  /** Rondas completadas desde la última reflexión (KC-15). */
+  private roundsSinceReflection = 0;
 
   // ============================================
   // CICLO DE VIDA
@@ -632,6 +657,9 @@ export class KanjiCompose implements OnInit, OnDestroy {
   }
 
   ngOnInit(): void {
+    // KC-15: resetear contador de reflexión al iniciar sesión.
+    this.roundsSinceReflection = 0;
+
     // El manifiesto no es documentación: es el plan B. Si un `.wav` falta, el TTS dice
     // lo mismo **en el idioma correcto** (japonés para las piezas, español para las
     // historias). Sin manifiesto, un clip japonés ausente se intentaría en voz española.
@@ -720,6 +748,8 @@ export class KanjiCompose implements OnInit, OnDestroy {
     const p = this.siguienteRecall();
     if (!p) return false;
     this.recall.set(p);
+    this.recallEmpezadoEn = Date.now();
+    this.recallPrimerIntentoHecho = false;
     this.step.set('reconocer');
     this.later(() => void this.hablarRecall(), 400);
     return true;
@@ -761,24 +791,41 @@ export class KanjiCompose implements OnInit, OnDestroy {
     this.onActivity();
     this.audio.retryPendingAudio();
 
-    if (id !== r.objetivo.id) {
+    const objetivoId = r.objetivo.id;
+    const esPrimerIntento = !this.recallPrimerIntentoHecho;
+
+    if (id !== objetivoId) {
       // Sin zumbido y sin "mal". Se atenúa la que no es y se vuelve a oír la lectura, que
       // es lo que hace falta para poder compararla con las otras. Error de exploración.
       this.recallFallados.update(prev => new Set(prev).add(id));
+      // KC-08: el PRIMER intento (correcto o incorrecto) es el que cuenta para el SRS.
+      if (esPrimerIntento) {
+        this.recallPrimerIntentoHecho = true;
+        this.srs.review(KANJI_COMPOSITION_DECK, objetivoId, {
+          correct: false,
+          ms: Date.now() - this.recallEmpezadoEn,
+          facet: this.RECOGNIZE_FACET,
+        });
+      }
       void this.narrator.play([
         { clip: sys('recall-again'), pauseAfterMs: 200 },
-        { clip: kanjiWord(r.objetivo.id) },
+        { clip: kanjiWord(objetivoId) },
       ]);
       return;
     }
 
-    // Solo la primera tirada cuenta para el SRS. Si contasen todas, con dos opciones
-    // acabaría subiendo de caja por descarte y no por acordarse.
-    if (!this.recallTirado) this.srs.review(KANJI_COMPOSITION_DECK, id, { correct: true, facet: this.facet });
-    this.recallTirado = true;
-    this.recallAcertado.set(id);
+    // Acertó: si es el primer intento, registrar acierto en SRS.
+    if (esPrimerIntento) {
+      this.recallPrimerIntentoHecho = true;
+      this.srs.review(KANJI_COMPOSITION_DECK, objetivoId, {
+        correct: true,
+        ms: Date.now() - this.recallEmpezadoEn,
+        facet: this.RECOGNIZE_FACET,
+      });
+    }
+    this.recallAcertado.set(objetivoId);
     this.audio.playPraise();
-    void this.narrator.play([{ clip: kanjiWord(id), pauseAfterMs: 500 }]);
+    void this.narrator.play([{ clip: kanjiWord(objetivoId), pauseAfterMs: 500 }]);
     this.later(() => this.pasarDeRecall(), 1800);
   }
 
@@ -802,6 +849,7 @@ export class KanjiCompose implements OnInit, OnDestroy {
       this.step.set('story');
       await this.empezarFlash();
       if (!this.terminarCalentamiento()) return;
+      if (this.isOver()) return;
       this.generateProblem();
       return;
     }
@@ -809,7 +857,8 @@ export class KanjiCompose implements OnInit, OnDestroy {
     this.recall.set(siguiente);
     this.recallFallados.set(new Set());
     this.recallAcertado.set(null);
-    this.recallTirado = false;
+    this.recallPrimerIntentoHecho = false;
+    this.recallEmpezadoEn = Date.now();
     this.later(() => void this.hablarRecall(), 400);
   }
 
@@ -870,9 +919,8 @@ export class KanjiCompose implements OnInit, OnDestroy {
     this.clearPromptTimer = null;
     this.narrator.cancel();
     const age = this.activeProfile()?.age ?? 6;
-    // §5.4. `poolSplit` separa "nuevo" de "repaso"; esto es lo que hace que ese 40 % de
-    // repaso sea repaso **de verdad** y no "algo que ya se vio, elegido al azar". Gana el
-    // más atrasado, que es el que se está olvidando.
+    // §5.4. El SRS decide qué es repaso: `dueToday` devuelve kanjis vencidos (los más atrasados).
+    // `pickComposition` (dentro de `buildCompositionProblem`) prioriza esos vencidos en el 40% repaso.
     const vencidos = this.srs.dueToday(KANJI_COMPOSITION_DECK, { facet: this.facet });
     const p = buildCompositionProblem(this.currentLevel(), age, Math.random, vencidos);
     this.rondaEmpezadaEn = Date.now();
@@ -897,7 +945,8 @@ export class KanjiCompose implements OnInit, OnDestroy {
     // de ser un espectáculo y pasa a responder a algo que ella misma dijo. El repaso no
     // pasa por aquí —ya sabe lo que significa, y volver a preguntarlo sería un examen
     // disfrazado de indagación—.
-    const nuevo = poolSplit(age, this.currentLevel()).nuevos.includes(p.target.id);
+    // KC-11: "nuevo" = no introducido en SRS para la faceta de composición.
+    const nuevo = !this.srs.isIntroduced(KANJI_COMPOSITION_DECK, p.target.id, this.facet);
     this.step.set(nuevo ? 'adivina' : 'story');
     this.guess.set(nuevo ? buildGuessProblem(p.target, Math.random) : null);
     this.adivinada.set(null);
@@ -917,6 +966,10 @@ export class KanjiCompose implements OnInit, OnDestroy {
     // Se olvida la pieza anterior: si el siguiente problema trae la misma, debe volver a
     // sonar aunque fuera hace un segundo.
     this.lastPieceHeard = null;
+    this.ayudaDeRonda = 0;
+    this.fullFrameFailures = 0;
+    // roundsSinceReflection NO se resetea aquí: persiste durante la sesión (KC-15).
+    this.nivelDeRonda = this.currentLevel();
     // Nuevo problema, escalera nueva: lo que le costó a la niña en el anterior no debe
     // condenarla a empezar con la ayuda ya puesta.
     this.ladder.reset();
@@ -942,11 +995,6 @@ export class KanjiCompose implements OnInit, OnDestroy {
     } else {
       this.later(() => void this.playStory(), 500);
     }
-  }
-
-  /** Lectura de la pieza (kana) */
-  pieceReading(_kanji: string, reading: string): string {
-    return reading;
   }
 
   /** Emoji de una pieza, para la fase de historia */
@@ -1099,13 +1147,6 @@ export class KanjiCompose implements OnInit, OnDestroy {
     void this.narrator.say(kanjiWord(t.id));
   }
 
-  /** Oye el significado en español. Para quien todavía no asocia forma y sonido. */
-  hearMeaning(): void {
-    const t = this.target();
-    if (!t) return;
-    void this.narrator.say(kanjiMeaning(t.id));
-  }
-
   /** Oye la historia completa en voz (a los 6 la lee; a los 4 no puede). */
   hearStory(): void {
     const t = this.target();
@@ -1134,6 +1175,46 @@ export class KanjiCompose implements OnInit, OnDestroy {
     this.lastPieceHeardAt = now;
     void this.narrator.say(pieceWord(id));
   }
+
+  // ============================================
+  // GUÍA: botón 🔊 consciente del paso (KC-04)
+  // ============================================
+
+  /** Qué se va a oír al pulsar el 🔊 del guía. */
+  readonly hearLabel = computed(() => {
+    switch (this.step()) {
+      case 'adivina': return 'Repetir la pregunta';
+      case 'reconocer': return 'Repetir la lectura';
+      case 'flash': return 'Escuchar el kanji';
+      case 'story':
+      case 'compose':
+      case 'draw': return 'Escuchar la palabra';
+      default: return 'Escuchar';
+    }
+  });
+
+  /** Reproduce el audio apropiado para el paso actual (sin filtrar respuestas). */
+  hearCurrentStep(): void {
+    switch (this.step()) {
+      case 'adivina':
+        void this.hablarAdivinanza();       // piezas + pregunta, nunca el objetivo
+        return;
+      case 'reconocer':
+        void this.hablarRecall();           // instrucción + lectura objetivo
+        return;
+      case 'flash': {
+        const f = this.flashKanji();
+        if (f) void this.narrator.say(kanjiWord(f.id));
+        return;
+      }
+      case 'story':
+      case 'compose':
+      case 'draw':
+        this.hearKanji();
+        return;
+    }
+  }
+
 
   /**
  * Oye una pieza **con su significado**: "ひ… sol".
@@ -1169,6 +1250,7 @@ export class KanjiCompose implements OnInit, OnDestroy {
     this.step.set('compose');
     this.ladder.reset();
     this.ladderLevel.set(0);
+    this.composeStartedAt = Date.now();
 
     // La primera vez por perfil y modo no se explica nada: se muestra. La instrucción
     // escrita "arrastra la pieza a su hueco" a una pre-lectora no le dice nada, y es
@@ -1336,13 +1418,13 @@ export class KanjiCompose implements OnInit, OnDestroy {
  * falta para oírla. Ahora se reconstruye desde `pieceData(kanji)`, que es la única
  * fuente: no hay dos listas que puedan desincronizarse.
  *
- * `correct: true` porque todo lo que vuelve a la bandeja viene de un hueco del objetivo.
+ * KC-14: se conserva el campo `correct` del `PlacedPiece` original (puede ser false si era un distractor que se colocó y luego se sacó).
  */
 private toTrayPiece(placed: PlacedPiece): TrayPiece {
     return {
       ...pieceData(placed.kanji),
       trayId: placed.trayId,
-      correct: true
+      correct: placed.correct
     };
   }
 
@@ -1359,7 +1441,8 @@ private toTrayPiece(placed: PlacedPiece): TrayPiece {
       const copy = [...list];
       const occupant = copy[index];
       if (occupant) this.tray.update(t => [...t, this.toTrayPiece(occupant)]);
-      copy[index] = { trayId: piece.trayId, kanji: piece.kanji, emoji: piece.emoji };
+      // KC-14: conservar el campo `correct` de la pieza original
+      copy[index] = { trayId: piece.trayId, kanji: piece.kanji, emoji: piece.emoji, correct: piece.correct };
       return copy;
     });
     this.tray.update(list => list.filter(t => t.trayId !== piece.trayId));
@@ -1392,19 +1475,54 @@ private toTrayPiece(placed: PlacedPiece): TrayPiece {
     const moment: SocraticMoment =
       placedSorted === neededSorted ? 'right-pieces-wrong-place' : 'wrong-piece';
 
+    // KC-13: usar pickSocraticLine para que texto y audio compartan el mismo índice.
+    const { index, text } = pickSocraticLine(moment);
+
     // No se penaliza ni se rompe la racha: se devuelve una pregunta
-    this.line.set(pickLine(moment));
+    this.line.set(text);
     this.hint.set('🤔 Prueba otra vez, o muévelas y observa qué cambia');
     // El error no es un veredicto, es el mecanismo que sube la ayuda. Se registra aquí y
     // no antes: solo cuenta cuando la composición queda llena y no es exacta.
     this.onWrong();
+
+    // Reemplazar speakSocratic con llamada directa usando el mismo índice
+    void this.narrator.say(socraticLine(moment, index));
+
+    // KC-10: registrar intento suave (no rompe racha, pero cuenta en precisión)
+    this.fullFrameFailures++;
+    this.session.recordAttemptOnly(false);
+
+    const profile = this.activeProfile();
+    if (profile) {
+      this.skills.recordAttempt({
+        skillId: this.SKILL,
+        contentId: p.target.id,
+        correct: false,
+        responseTimeMs: Date.now() - this.composeStartedAt,
+        difficulty: this.nivelDeRonda,
+        representation: 'kanji',
+        timestamp: Date.now(),
+        profileAge: profile.age,
+        profileId: profile.id,
+      });
+    }
+
+    // KC-10: política SRS - fallar tras 2 marcos llenos equivocados (evita fallar en primera exploración)
+    if (this.fullFrameFailures >= 2) {
+      this.srs.review(KANJI_COMPOSITION_DECK, p.target.id, {
+        correct: false,
+        ayuda: this.ladder.level,
+        ms: Date.now() - this.composeStartedAt,
+        facet: this.facet,
+      });
+    }
 
     // ⚠️ Aquí se quitó `audio.playFailure()`. Un zumbido de error es un **veredicto**:
     // le dice a la niña que lo que hizo está mal antes de que sepa *por qué*. El método
     // socrático no necesita ese mensaje; necesita que la pregunta se oiga, porque si la
     // duda solo está escrita no llega a quien no lee. Y en silencio no habría ningún
     // canal para la pregunta, así que el sonido es la pregunta, no el castigo.
-    this.speakSocratic(moment);
+    // El audio ya se reprodujo arriba con el índice sincronizado (KC-13).
 
     // ⏱️ El id se guarda para poder cancelarlo: sin esto, si ella vuelve a intentarlo
     // antes de los 3200 ms, el disparo viejo borra el texto del intento **nuevo** y la
@@ -1434,6 +1552,8 @@ private toTrayPiece(placed: PlacedPiece): TrayPiece {
 
   private onComposed(): void {
     this.busy.set(true);
+    // Capturar el nivel de ayuda ANTES de resetear la escalera (KC-05).
+    this.ayudaDeRonda = this.ladder.level;
     // Ya entendió qué pieza va en cada hueco: no hay nada que escalar.
     this.ladder.registerCorrect();
     this.ladderLevel.set(0);
@@ -1482,6 +1602,9 @@ private toTrayPiece(placed: PlacedPiece): TrayPiece {
     this.trazoActual.set(0);
     this.ladderLevel.set(0);
     this.demo.set(null);
+    // Inicializar tracking de dibujo para la faceta write (KC-09).
+    this.drawStartedAt = Date.now();
+    this.drawHelpLevel = 0;
 
     // Primera vez: la última pieza del paseo de la primera ronda.
     if (this.isPreReader() && !this.tutorials.has(this.GAME_ID, DRAW_MODE)) {
@@ -1496,23 +1619,31 @@ private toTrayPiece(placed: PlacedPiece): TrayPiece {
    * componer: se corta sola, y si toca el lienzo antes, mejor todavía.
    */
   private startDrawOnboarding(): void {
+    const gen = ++this.drawOnboardingGen;
     // `draw-empty` es la instrucción **y** el pie del gesto: dice "con el dedo" en el
     // instante exacto en que el dedo deja la línea.
     this.drawHint.set('demo');
     void this.narrator.say(sys('draw-empty'));
+    // KC-12: el tutorial de dibujo marca ayuda (es un andamio)
+    this.round.markHelp();
+    this.session.recordHelpUsed();
 
     this.later(() => {
-      if (this.destroyed || this.step() !== 'draw') return;
+      if (gen !== this.drawOnboardingGen || this.destroyed || this.step() !== 'draw') return;
       this.drawHint.set('your-turn');
       void this.narrator.say(sys('now-you'));
     }, DRAW_DEMO_MS);
 
-    this.later(() => this.drawHint.set('off'), DRAW_DEMO_MS + 1400);
+    this.later(() => {
+      if (gen !== this.drawOnboardingGen) return;
+      this.drawHint.set('off');
+    }, DRAW_DEMO_MS + 1400);
   }
 
   /** Si toca el lienzo, es que ya quiere dibujar: se corta y no se vuelve a ver. */
   skipDrawOnboarding(): void {
     if (this.drawHint() === 'off') return;
+    this.drawOnboardingGen++;
     this.tutorials.mark(this.GAME_ID, DRAW_MODE);
     this.drawHint.set('off');
   }
@@ -1523,6 +1654,7 @@ private toTrayPiece(placed: PlacedPiece): TrayPiece {
     // Si vino de la reflexión (Q4), el dibujo ya pasó: lo que sigue es el siguiente kanji.
     if (this.desdeReflexion()) {
       this.desdeReflexion.set(false);
+      if (this.isOver()) return;
       this.generateProblem();
       return;
     }
@@ -1626,20 +1758,24 @@ private toTrayPiece(placed: PlacedPiece): TrayPiece {
    * sin ayuda. Una sola vez por perfil y modo.
    */
   private startTutorial(): void {
+    const gen = ++this.tutorialGen;
     this.tutorial.set('look');
 
     this.later(() => {
-      if (this.destroyed || this.step() !== 'compose') return;
+      if (gen !== this.tutorialGen || this.destroyed || this.step() !== 'compose') return;
       this.tutorial.set('demo');
       const need = this.nextNeed();
       this.showPieceDemo();
+      // KC-12: el tutorial de componer marca ayuda al mostrar la demo
+      this.round.markHelp();
+      this.session.recordHelpUsed();
       // El nombre de la pieza suena mientras la mano la levanta: es el momento en que
       // la forma y su sonido se encuentran, y sin esa voz el gesto es solo un movimiento.
       if (need) this.hearPiece(need.piece);
     }, 1600);
 
     this.later(() => {
-      if (this.destroyed || this.step() !== 'compose') return;
+      if (gen !== this.tutorialGen || this.destroyed || this.step() !== 'compose') return;
       this.tutorial.set('your-turn');
       void this.narrator.say(sys('now-you'));
     }, 1600 + this.DEMO_MS + 400);
@@ -1648,6 +1784,7 @@ private toTrayPiece(placed: PlacedPiece): TrayPiece {
     // verlo. Es mejor repetir el tutorial una vez de más que quedarse sin él.
     this.later(
       () => {
+        if (gen !== this.tutorialGen) return;
         this.tutorial.set('off');
         this.tutorials.mark(this.GAME_ID, COMPOSE_MODE);
       },
@@ -1658,6 +1795,7 @@ private toTrayPiece(placed: PlacedPiece): TrayPiece {
   /** Si toca algo, es que ya quiere jugar: se corta el tutorial. */
   skipTutorial(): void {
     if (this.tutorial() === 'off') return;
+    this.tutorialGen++;
     this.tutorials.mark(this.GAME_ID, COMPOSE_MODE);
     this.tutorial.set('your-turn');
     this.later(() => this.tutorial.set('off'), 900);
@@ -1831,8 +1969,12 @@ private toTrayPiece(placed: PlacedPiece): TrayPiece {
    * a mitad de la frase que acaba de empezar.
    */
   private dudaDeTrazo(): void {
-    this.hint.set(pickLine('stroke-retry'));
-    this.speakSocratic('stroke-retry');
+    // KC-13: usar pickSocraticLine para sincronizar texto y audio.
+    const { index, text } = pickSocraticLine('stroke-retry');
+    this.hint.set(text);
+    void this.narrator.say(socraticLine('stroke-retry', index));
+    // KC-09: registrar nivel de ayuda en dibujo para la faceta write.
+    this.drawHelpLevel = Math.min(3, Math.max(this.drawHelpLevel, 1)) as LadderLevel;
 
     if (this.clearPromptTimer !== null) clearTimeout(this.clearPromptTimer);
     const timer = setTimeout(() => {
@@ -1849,6 +1991,16 @@ private toTrayPiece(placed: PlacedPiece): TrayPiece {
     if (this.drawn() || this.busy() || this.isOver()) return;
     this.drawn.set(true);
     this.line.set(pickLine('draw-done'));
+    // KC-09: registrar faceta write ANTES de finishProblem (que resetea estados).
+    const objetivo = this.problem()?.target;
+    if (objetivo) {
+      this.srs.review(KANJI_COMPOSITION_DECK, objetivo.id, {
+        correct: true,
+        ayuda: this.drawHelpLevel,
+        ms: Date.now() - this.drawStartedAt,
+        facet: this.WRITE_FACET,
+      });
+    }
     this.finishProblem();
   }
 
@@ -1940,8 +2092,8 @@ private toTrayPiece(placed: PlacedPiece): TrayPiece {
     // panel no lo veía venir.
     const objetivo = this.problem()?.target;
     if (objetivo) {
-      const ayuda = this.ladderLevel();
-      this.srs.review(KANJI_COMPOSITION_DECK, objetivo.id, { correct: true, ayuda, ms: Date.now() - this.rondaEmpezadaEn, facet: this.facet });
+      const ayuda = this.ayudaDeRonda; // KC-05: ayuda de la composición, no del dibujo
+      this.srs.review(KANJI_COMPOSITION_DECK, objetivo.id, { correct: true, ayuda, ms: Date.now() - this.composeStartedAt, facet: this.facet });
 
       const profile = this.activeProfile();
       if (profile) {
@@ -1949,8 +2101,8 @@ private toTrayPiece(placed: PlacedPiece): TrayPiece {
           skillId: this.SKILL,
           contentId: objetivo.id,
           correct: true,
-          responseTimeMs: Date.now() - this.rondaEmpezadaEn,
-          difficulty: this.currentLevel(),
+          responseTimeMs: Date.now() - this.composeStartedAt,
+          difficulty: this.nivelDeRonda, // KC-06: nivel del problema, no el actual
           representation: 'kanji',
           timestamp: Date.now(),
           profileAge: profile.age,
@@ -1973,8 +2125,12 @@ private toTrayPiece(placed: PlacedPiece): TrayPiece {
     // debajo, en `handleSessionEvent`— pasó a no distinguirse del de siempre. El elogio
     // sonoro se queda aquí; la lluvia de papel es solo para lo que no ocurría antes.
 
-    // A los 6 años: reflexión de un toque antes del siguiente kanji
-    if ((this.activeProfile()?.age ?? 6) >= 6) {
+    // KC-15: reflexión cada 3 rondas (o al final de sesión), no tras cada una.
+    this.roundsSinceReflection++;
+    const debeReflexionar = (this.activeProfile()?.age ?? 6) >= 6 && this.roundsSinceReflection >= 3;
+
+    if (debeReflexionar) {
+      this.roundsSinceReflection = 0;
       this.later(() => this.reflecting.set(true), 1600);
     } else {
       this.later(() => {
@@ -2041,6 +2197,12 @@ private toTrayPiece(placed: PlacedPiece): TrayPiece {
     if (!this.isOver()) this.generateProblem();
   }
 
+  /** Cierra la reflexión (Escape o botón) y continua. */
+  closeReflection(): void {
+    this.reflecting.set(false);
+    if (!this.isOver()) this.generateProblem();
+  }
+
   goBack(): void {
     this.router.navigate(['/games/japanese']);
   }
@@ -2050,8 +2212,7 @@ private toTrayPiece(placed: PlacedPiece): TrayPiece {
   // ============================================
 
   private isOver(): boolean {
-    const s = this.session.state();
-    return !!(s?.isTimeUp || s?.isCompleted);
+    return this.session.isTimeUp() || this.session.isCompleted();
   }
 
   // ⚠️ Aquí vivía `speak(kanji)`, que mandaba el **carácter kanji** al TTS:

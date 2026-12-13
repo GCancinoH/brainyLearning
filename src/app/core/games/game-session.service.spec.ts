@@ -104,4 +104,76 @@ describe('GameSessionService', () => {
     expect(service.recordCorrect().leveledUp).toBe(false);
     expect(service.consecutiveCorrect()).toBe(1);
   });
+
+  it('mantiene isTimeUp después de limpiar state()', async () => {
+    service.startSession({
+      gameId: 'test',
+      sessionDurationMs: 60_000,
+      requiredCorrectForLevelUp: 3,
+      maxLevel: 10,
+      initialLevel: 1,
+    });
+    service.endSession('time-up');
+
+    // Antes del macrotask, state() tiene isTimeUp
+    expect(service.state()?.isTimeUp).toBe(true);
+    expect(service.isTimeUp()).toBe(true);
+    // Para time-up, isCompleted también es true (la sesión terminó)
+    expect(service.isCompleted()).toBe(true);
+
+    // Dejamos correr el macrotask que limpia _state
+    await new Promise(resolve => setTimeout(resolve, 5));
+
+    // state() es null, pero isTimeUp() sigue true gracias a _finished
+    expect(service.state()).toBeNull();
+    expect(service.isTimeUp()).toBe(true);
+    expect(service.isCompleted()).toBe(true);
+  });
+
+  it('mantiene isCompleted después de limpiar state()', async () => {
+    service.startSession({
+      gameId: 'test',
+      sessionDurationMs: 60_000,
+      requiredCorrectForLevelUp: 3,
+      maxLevel: 10,
+      initialLevel: 1,
+    });
+    // Forzar finalización completa (no por tiempo)
+    service.endSession('complete');
+
+    expect(service.state()?.isCompleted).toBe(true);
+    expect(service.isCompleted()).toBe(true);
+    expect(service.isTimeUp()).toBe(false);
+
+    await new Promise(resolve => setTimeout(resolve, 5));
+
+    expect(service.state()).toBeNull();
+    expect(service.isCompleted()).toBe(true);
+    expect(service.isTimeUp()).toBe(false);
+  });
+
+  it('limpia flags terminales al iniciar nueva sesión', async () => {
+    service.startSession({
+      gameId: 'test',
+      sessionDurationMs: 60_000,
+      requiredCorrectForLevelUp: 3,
+      maxLevel: 10,
+      initialLevel: 1,
+    });
+    service.endSession('time-up');
+
+    await new Promise(resolve => setTimeout(resolve, 5));
+    expect(service.isTimeUp()).toBe(true);
+
+    // Nueva sesión debe limpiar los flags
+    service.startSession({
+      gameId: 'test',
+      sessionDurationMs: 60_000,
+      requiredCorrectForLevelUp: 3,
+      maxLevel: 10,
+      initialLevel: 1,
+    });
+    expect(service.isTimeUp()).toBe(false);
+    expect(service.isCompleted()).toBe(false);
+  });
 });

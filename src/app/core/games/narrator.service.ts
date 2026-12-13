@@ -121,8 +121,8 @@ export class Narrator {
       }
       return mine === this.seq;
     } finally {
-      onCue?.(null);
       if (mine === this.seq) {
+        onCue?.(null);
         this.cue.set(null);
         this.speaking.set(false);
       }

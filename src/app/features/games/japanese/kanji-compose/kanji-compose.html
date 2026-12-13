@@ -1,5 +1,5 @@
 <!-- Pantalla de descanso (fin de sesión) -->
-<game-rest-overlay [isVisible]="isTimeUp()" (onBack)="goBack()" />
+<game-rest-overlay [isVisible]="isOver()" (onBack)="goBack()" />
 
 <div class="compose-container">
   <!-- ENCABEZADO -->
@@ -36,7 +36,7 @@
         Soy <strong>{{ guide().name }}</strong>, de {{ guide().planet }}
       </span>
     }
-    <button class="guide-hear" (click)="hearKanji()" aria-label="Escuchar otra vez">🔊</button>
+    <button class="guide-hear" (click)="hearCurrentStep()" [attr.aria-label]="hearLabel()">🔊</button>
   </div>
 
   <main class="game-board">
@@ -159,22 +159,20 @@
         <button class="reveal" [class.speaking]="isSpeakingKanji()" (click)="hearKanji()">
           <span class="reveal-kanji" lang="ja">{{ t.kanji }}</span>
           <span class="reveal-emoji">{{ t.emoji }}</span>
-          <!-- A los 6 años sí lee: hiragana grande (la palabra que ya conoce), no el
-               katakana erudito, que es justo lo que se olvidaba. -->
-          @if (!isPreReader()) {
-            <!-- Fila propia: sin ella el 🔊 caía en la siguiente línea del flex de `.reveal`
-                 y se solapaba con el hiragana. -->
-            <span class="reading-row">
-              <span class="reveal-reading" lang="ja">{{ t.reading }}</span>
-              <!-- El botón va pegado al hiragana, que es lo que se quiere oír. Un 🔊 suelto
-                   arriba no dice a qué se refiere. -->
-              <span class="reading-hear" role="button" tabindex="0"
-                    (click)="$event.stopPropagation(); hearKanji()"
-                    aria-label="Escuchar la palabra otra vez">🔊</span>
-            </span>
-            <span class="reveal-meaning">{{ t.meaning }}</span>
-          }
         </button>
+        <!-- A los 6 años sí lee: hiragana grande (la palabra que ya conoce), no el
+             katakana erudito, que es justo lo que se olvidaba. -->
+        @if (!isPreReader()) {
+          <!-- Fila propia: sin ella el 🔊 caía en la siguiente línea del flex de `.reveal`
+               y se solapaba con el hiragana. -->
+          <span class="reading-row">
+            <span class="reveal-reading" lang="ja">{{ t.reading }}</span>
+            <!-- Botón fuera del .reveal para evitar anidamiento inválido (KC-22). -->
+            <button class="reading-hear" type="button" (click)="hearKanji()"
+                    aria-label="Escuchar la palabra otra vez">🔊</button>
+          </span>
+          <span class="reveal-meaning">{{ t.meaning }}</span>
+        }
 
         @if (!isPreReader()) {
           <p class="story-text">{{ t.story }}</p>
@@ -278,7 +276,8 @@
         <!-- BANDEJA: piezas sueltas, barajadas -->
         <div class="tray" [class.prereader]="isPreReader()">
           @for (piece of tray(); track piece.trayId) {
-            <div
+            <button
+              type="button"
               class="tray-piece"
               #trayPiece
               [attr.data-tray]="piece.trayId"
@@ -289,6 +288,10 @@
               (cdkDragStarted)="onDragStarted(piece)"
               (cdkDragEnded)="onDragEnded($event, piece)"
               (click)="onTap(piece)"
+              (keydown.enter)="onTap(piece)"
+              (keydown.space)="onTap(piece); $event.preventDefault()"
+              [attr.aria-label]="'Pieza ' + piece.meaningTts"
+              [attr.aria-pressed]="seleccionada()?.trayId === piece.trayId"
             >
               <span class="tray-kanji" lang="ja">{{ piece.kanji }}</span>
               <span class="tray-emoji">{{ piece.emoji }}</span>
@@ -296,10 +299,10 @@
                    el emoji, que es lo que sí puede leer. El nombre se oye al tocarla. -->
               @if (!isPreReader()) {
                 <span class="tray-label">
-                  {{ pieceReading(piece.kanji, piece.reading) }}
+                  {{ piece.reading }}
                 </span>
               }
-            </div>
+            </button>
           } @empty {
             <!-- A los 4 años son palabras que no lee. La bandeja vacía no es una
                  situación que haya que explicar: la pieza ya está en el marco y se oye. -->
@@ -344,11 +347,16 @@
           @if (!isPreReader()) {
             <p class="draw-hint">
               Ahora dibújalo tú
-              @if (showGhostInDraw()) {
-                <button class="ghost-toggle" (click)="showGhostInDraw.set(false)">
-                  🙈 sin pista
-                </button>
-              }
+              <button class="ghost-toggle"
+                      (click)="showGhostInDraw.set(!showGhostInDraw())"
+                      [attr.aria-pressed]="showGhostInDraw()"
+                      [attr.aria-label]="showGhostInDraw() ? 'Ocultar guía fantasma' : 'Mostrar guía fantasma'">
+                @if (showGhostInDraw()) {
+                  🙈 Ocultar guía
+                } @else {
+                  👀 Ver guía
+                }
+              </button>
             </p>
           }
         </div>
@@ -438,8 +446,10 @@
      piezas salen otros kanji; ahora está el marco donde verlo. El paso que sigue lo decide
      el laboratorio, no este overlay: por eso el botón de salida vive dentro. -->
 @if (showSiblings() && target(); as t) {
-  <div class="overlay" (click)="dismissSiblings()">
-    <div class="overlay-card overlay-card--lab" (click)="$event.stopPropagation()">
+  <div class="overlay" (click)="dismissSiblings()" role="dialog" aria-modal="true" aria-labelledby="lab-title">
+    <div class="overlay-card overlay-card--lab" (click)="$event.stopPropagation()" cdkTrapFocus cdkTrapFocusAutoCapture
+         (keydown.escape)="dismissSiblings()">
+      <h2 id="lab-title" class="sr-only">Laboratorio de posición</h2>
       <kl-position-lab [target]="t" [preread]="isPreReader()" (cerrar)="dismissSiblings()" />
     </div>
   </div>
@@ -447,9 +457,9 @@
 
 <!-- REFLEXIÓN (6 años) -->
 @if (reflecting()) {
-  <div class="overlay">
-    <div class="overlay-card">
-      <h2>¿Cómo supiste qué pieza iba en cada hueco? 🤔</h2>
+  <div class="overlay" role="dialog" aria-modal="true" aria-labelledby="reflection-title">
+    <div class="overlay-card" cdkTrapFocus cdkTrapFocusAutoCapture (keydown.escape)="closeReflection()">
+      <h2 id="reflection-title">¿Cómo supiste qué pieza iba en cada hueco? 🤔</h2>
       <div class="reflection-options">
         @for (r of reflections(); track r.que) {
           <button class="reflection-btn" (click)="chooseReflection(r.que)">

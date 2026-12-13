@@ -34,6 +34,7 @@
   &-kanji {
     font-size: 3.4rem;
     line-height: 1;
+    font-family: 'Klee One Kanji', 'Noto Sans JP', 'Hiragino Kaku Gothic Pro', 'Yu Gothic', sans-serif;
   }
 
   &-significado {
@@ -74,8 +75,11 @@
 
 .lab-hueco {
   position: absolute;
-  width: 74px;
-  height: 74px;
+  /* Tamaño relativo al marco para evitar solapados (ej. 森: 5 huecos en 300px) */
+  width: calc(22% - 6px);
+  height: calc(22% - 6px);
+  min-width: 48px;
+  min-height: 48px;
   transform: translate(-50%, -50%);
   border: 2px dashed rgba(255, 255, 255, 0.3);
   border-radius: 16px;
@@ -86,6 +90,7 @@
   cursor: pointer;
   padding: 0;
   transition: border-color 0.2s ease, background 0.2s ease;
+  touch-action: none;
 
   &--ocupado {
     border-style: solid;
@@ -105,6 +110,7 @@
   &-kanji {
     font-size: 2.3rem;
     line-height: 1;
+    font-family: 'Klee One Kanji', 'Noto Sans JP', 'Hiragino Kaku Gothic Pro', 'Yu Gothic', sans-serif;
   }
 
   &-emoji {
@@ -143,6 +149,12 @@
   color: #fff;
   cursor: grab;
   user-select: none;
+  touch-action: none;
+
+  &:focus-visible {
+    outline: 3px solid #fde047;
+    outline-offset: 2px;
+  }
 
   // En la mano: se levanta, igual que en componer. Es la respuesta a "¿dónde está mi
   // pieza?" mientras decide a qué hueco llevársela.
@@ -155,6 +167,7 @@
   &-kanji {
     font-size: 1.6rem;
     line-height: 1;
+    font-family: 'Klee One Kanji', 'Noto Sans JP', 'Hiragino Kaku Gothic Pro', 'Yu Gothic', sans-serif;
   }
 
   &-emoji {

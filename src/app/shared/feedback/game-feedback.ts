@@ -12,7 +12,7 @@ import { FeedbackState, BASE_FEEDBACK_MESSAGES } from '../../core/games/game-typ
   standalone: true,
   imports: [CommonModule],
   template: `
-    <div class="feedback-banner" [class]="state()">
+    <div class="feedback-banner" [class]="state()" role="status" aria-live="polite" aria-atomic="true">
       <p>{{ displayMessage() }}</p>
     </div>
   `,

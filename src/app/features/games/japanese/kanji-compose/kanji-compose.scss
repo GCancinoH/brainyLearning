@@ -25,7 +25,9 @@ $ink: #1b1b3a;
   --accent-dark: #{$sakura-dark};
 
   min-height: 100vh;
+  min-height: 100dvh;
   padding: 1.5rem;
+  padding-bottom: calc(1.5rem + env(safe-area-inset-bottom));
   max-width: 860px;
   margin: 0 auto;
   display: flex;
@@ -762,6 +764,18 @@ $ink: #1b1b3a;
   opacity: 0.3;
 }
 
+// Focus visible para teclado (tray pieces y slots)
+.tray-piece:focus-visible,
+.slot:focus-visible,
+.lab-pieza:focus-visible,
+.lab-hueco:focus-visible,
+.reading-hear:focus-visible,
+.ghost-toggle:focus-visible,
+.reflection-btn:focus-visible {
+  outline: 3px solid #fde047;
+  outline-offset: 2px;
+}
+
 // ============================================
 // PASO 3 · DIBUJAR
 // ============================================
@@ -1068,6 +1082,15 @@ $ink: #1b1b3a;
   .stroke-guide-path--actual {
     animation: none !important;
     stroke-dashoffset: 0;
+  }
+  // Guía, mood, lab, level-up
+  .guide-emoji,
+  .mood-emoji,
+  .lab-hueco--libre,
+  .lab-hueco--ocupado,
+  .lab-pieza--en-mano,
+  .level-up {
+    animation: none !important;
   }
 }
 /* ============================================================

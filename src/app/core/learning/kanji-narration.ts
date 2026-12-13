@@ -25,8 +25,13 @@ import {
 export type ClipKey = string;
 export type ClipLang = 'es-MX' | 'ja-JP';
 
-/** Dónde viven los `.wav`. */
+/** Dónde viven los clips (base sin extensión). */
 export const CLIP_BASE = 'audio/kanji-compose';
+/**
+ * @deprecated Use NarratorService.configure({ ext: 'm4a' }) instead.
+ * This function hardcodes `.wav` but the actual clips are `.m4a`.
+ * Kept for documentation/reference only.
+ */
 export const clipPath = (key: ClipKey): string => `${CLIP_BASE}/${key}.wav`;
 
 export interface ClipSpec {

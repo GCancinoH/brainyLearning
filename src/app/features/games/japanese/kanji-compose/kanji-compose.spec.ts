@@ -60,7 +60,7 @@ describe('KanjiCompose (integración)', () => {
   let component: KanjiCompose;
 
   /** Monta el componente con una edad concreta, sin sonido. */
-  function mount(age: 4 | 6, level = 1): void {
+  function mount(age: 4 | 6, level = 1, preIntroduced: string[] = []): void {
     const profile = new ProfileStub();
     profile.age = age;
     const progress = new ProgressStub();
@@ -76,6 +76,11 @@ describe('KanjiCompose (integración)', () => {
     });
 
     TestBed.inject(GameAudioService).setEnabled(false);
+
+    // Pre-poblar SRS antes de crear el componente (para tests que necesitan "repaso")
+    if (preIntroduced.length > 0) {
+      TestBed.inject(SpacedRepetition).markIntroduced(KANJI_COMPOSITION_DECK, preIntroduced, 'produce');
+    }
 
     fixture = TestBed.createComponent(KanjiCompose);
     component = fixture.componentInstance;
@@ -333,9 +338,13 @@ describe('KanjiCompose (integración)', () => {
   async function hastaReflexion(): Promise<void> {
     mount(6, 1);
     asegurarPiezasDistintas();
-    await composeCorrectly();
-    drawSomething();
-    component.finishDrawing();
+    // Completar 3 rondas para disparar la reflexión (KC-15: cada 3 rondas)
+    for (let i = 0; i < 3; i++) {
+      await composeCorrectly();
+      drawSomething();
+      component.finishDrawing();
+      await advance(3000); // tiempo para finishProblem + posible reflexión
+    }
     await advance(2200); // la reflexión se abre a los 1600 ms
     expect(component.reflecting(), 'debe estar la reflexión').toBe(true);
   }
@@ -1077,37 +1086,45 @@ describe('KanjiCompose (integración)', () => {
       );
     });
 
-    it('un error no zumba y le deja seguir: solo la primera tirada cuenta', async () => {
+    it('el primer intento (error o acierto) es el que cuenta para el SRS', async () => {
       await empezarConCalentamiento(4, 3, ['mei', 'kyuu', 'rin', 'iwa']);
       const anotar = vi.spyOn(TestBed.inject(SpacedRepetition), 'review');
       const r = component.recall()!;
       const mala = r.opciones.find(o => o.id !== r.objetivo.id)!;
 
+      // Primer intento: error -> se registra correct: false
       component.responderRecall(mala.id);
-      expect(anotar, 'un error no se anota: sigue intentándolo').not.toHaveBeenCalled();
+      expect(anotar, 'el primer error se anota en SRS').toHaveBeenCalledTimes(1);
+      expect(anotar.mock.calls[0]![1], 'sobre el kanji objetivo').toBe(r.objetivo.id);
+      expect(anotar.mock.calls[0]![2]).toMatchObject({ correct: false, facet: 'listen' });
       expect(component.recallFallados().has(mala.id), 'se atenúa y se queda quieta').toBe(true);
       expect(component.recallAcertado(), 'sigue sin acertar').toBeNull();
 
+      // Segundo intento: acierto -> NO se vuelve a anotar (ya se registró el primer intento)
       component.responderRecall(r.objetivo.id);
-      expect(anotar, 'la primera tirada que acierta es la que cuenta').toHaveBeenCalledTimes(1);
-      expect(anotar.mock.calls[0]![1], 'sobre el kanji acertado').toBe(r.objetivo.id);
-      expect(anotar.mock.calls[0]![2]).toMatchObject({ correct: true });
+      expect(anotar, 'el acierto tras un error no vuelve a anotar').toHaveBeenCalledTimes(1);
 
-      // Un toque más tras el acierto no vuelve a anotar.
-      component.responderRecall(r.objetivo.id);
-      expect(anotar, 'el acierto no se repite').toHaveBeenCalledTimes(1);
+      // Caso contrario: acertar a la primera -> se registra correct: true
+      await empezarConCalentamiento(4, 3, ['mei', 'kyuu', 'rin', 'iwa']);
+      const anotar2 = vi.spyOn(TestBed.inject(SpacedRepetition), 'review');
+      const r2 = component.recall()!;
+
+      component.responderRecall(r2.objetivo.id);
+      expect(anotar2, 'acierto a la primera se anota correct: true').toHaveBeenCalledTimes(1);
+      expect(anotar2.mock.calls[0]![2]).toMatchObject({ correct: true, facet: 'listen' });
     });
 
-    it('el recuerdo frío pospone el kanji, que es la señal que componer no puede dar', async () => {
+    it('el acierto en recordar registra la review en SRS con la faceta listen', async () => {
       await empezarConCalentamiento(4, 3, ['mei', 'kyuu', 'rin', 'iwa']);
-      const srs = TestBed.inject(SpacedRepetition);
+      const anotar = vi.spyOn(TestBed.inject(SpacedRepetition), 'review');
       const r = component.recall()!;
-      const antes = srs.dueAt(KANJI_COMPOSITION_DECK, r.objetivo.id);
 
       component.responderRecall(r.objetivo.id);
+      await advance(100);
 
-      expect(srs.isIntroduced(KANJI_COMPOSITION_DECK, r.objetivo.id)).toBe(true);
-      expect(srs.dueAt(KANJI_COMPOSITION_DECK, r.objetivo.id), 'se pospuso').not.toBe(antes);
+      expect(anotar).toHaveBeenCalledTimes(1);
+      expect(anotar.mock.calls[0]![1]).toBe(r.objetivo.id);
+      expect(anotar.mock.calls[0]![2]).toMatchObject({ correct: true, facet: 'listen' });
     });
 
     it('tras dos aciertos se va a jugar: el calentamiento no se alarga', async () => {
@@ -1253,15 +1270,28 @@ describe('KanjiCompose (integración)', () => {
 
     it('el repaso no se pregunta: ya sabe lo que significa', () => {
       // Nivel 3 añade 林 y 岩; 明 y 休 pasan a ser repaso.
-      mount(4, 3);
+      // Test determinista: configuramos SRS via mount con preIntroduced
+      // y mockeamos dueToday/rng DESPUÉS de montar (para que afecten a la instancia correcta).
+      
+      // Forzar rng para que elija repaso (40% = rng >= 0.6)
+      vi.spyOn(Math, 'random').mockReturnValue(0.7);
+
+      mount(4, 3, ['mei', 'kyuu']);
+      
+      // Ahora obtenemos el SRS de la instancia MONTADA y lo mockeamos
+      const srs = TestBed.inject(SpacedRepetition);
+      vi.spyOn(srs, 'dueToday').mockImplementation(() => ['mei', 'kyuu']);
+      
+      // Forzar regeneración del problema con los mocks activos
+      component.generateProblem();
+      fixture.detectChanges();
+      
       let p = component.problem()!;
-      for (let i = 0; i < 40 && !['mei', 'kyuu'].includes(p.target.id); i++) {
-        component.generateProblem();
-        p = component.problem()!;
-      }
-      expect(['mei', 'kyuu'], 'ha salido alguno de repaso').toContain(p.target.id);
+      expect(['mei', 'kyuu'], 'el primer problema es de repaso').toContain(p.target.id);
       expect(component.step(), 'el repaso va derecho a la historia').toBe('story');
       expect(component.guess(), 'sin pregunta que hacer').toBeNull();
+
+      vi.restoreAllMocks();
     });
 
     it('toca una opción y se va a la historia: ninguna es incorrecta', async () => {

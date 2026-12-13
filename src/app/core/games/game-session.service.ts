@@ -15,6 +15,13 @@ export class GameSessionService implements OnDestroy {
 
   // Estado Interno
   private _state = signal<GameSessionState | null>(null);
+  /**
+   * Última sesión terminada. `endSession()` limpia `_state` en el siguiente macrotask para
+   * no dejar una sesión “zombi”, pero los juegos necesitan seguir sabiendo que acabaron:
+   * sin este snapshot `isTimeUp()`/`isCompleted()` volvían a `false` y el juego podía
+   * generar otra ronda después del final (KC-01). Se limpia al iniciar/reanudar sesión.
+   */
+  private readonly _finished = signal<GameSessionState | null>(null);
   private _config: GameSessionConfig | null = null;
   private _sessionTimer: ReturnType<typeof setTimeout> | null = null;
   private _tickInterval: ReturnType<typeof setInterval> | null = null;
@@ -39,8 +46,8 @@ export class GameSessionService implements OnDestroy {
   readonly attempts = computed(() => this._state()?.attempts ?? 0);
   readonly correctAnswers = computed(() => this._state()?.correctAnswers ?? 0);
   readonly incorrectAnswers = computed(() => this._state()?.incorrectAnswers ?? 0);
-  readonly isTimeUp = computed(() => this._state()?.isTimeUp ?? false);
-  readonly isCompleted = computed(() => this._state()?.isCompleted ?? false);
+  readonly isTimeUp = computed(() => this._state()?.isTimeUp ?? this._finished()?.isTimeUp ?? false);
+  readonly isCompleted = computed(() => this._state()?.isCompleted ?? this._finished()?.isCompleted ?? false);
   readonly sessionElapsedMs = computed(() => {
     const s = this._state();
     if (!s) return 0;
@@ -75,6 +82,9 @@ export class GameSessionService implements OnDestroy {
   startSession(config: GameSessionConfig, profileAge?: number): GameSessionState {
     // Cancelar temporizador de cierre automático de la sesión anterior (evita que cierre la nueva)
     this._clearCompleteTimer();
+
+    // Limpiar snapshot de sesión terminada al iniciar una nueva
+    this._finished.set(null);
 
     // Si ya hay sesión activa, la terminamos limpiamente
     if (this._state()) {
@@ -120,6 +130,9 @@ export class GameSessionService implements OnDestroy {
    * Reanuda una sesión existente (ej. al volver de background)
    */
   resumeSession(savedState: GameSessionState): void {
+    // Limpiar snapshot de sesión terminada al reanudar
+    this._finished.set(null);
+
     if (this._state()) {
       this.endSession('resume');
     }
@@ -154,6 +167,9 @@ export class GameSessionService implements OnDestroy {
     };
 
     this._state.set(finalState);
+    // Guardar snapshot terminal para que isTimeUp/isCompleted sigan siendo true
+    // tras limpiar _state en el macrotask (KC-01).
+    this._finished.set(finalState);
     this._emitEvent({
       type: reason === 'time-up' ? 'time-up' : 'session-end',
       gameId: currentState.gameId,
@@ -310,6 +326,32 @@ export class GameSessionService implements OnDestroy {
   }
 
   /**
+   * Registra un intento "suave" (KC-10): incrementa intentos/incorrectos PERO no rompe la racha.
+   * Para juegos como kanji-compose donde un marco lleno equivocado es exploración, no castigo.
+   */
+  recordAttemptOnly(correct: boolean): void {
+    const currentState = this._state();
+    if (!currentState || currentState.isTimeUp || currentState.isCompleted) return;
+
+    const newAttempts = currentState.attempts + 1;
+    const newIncorrect = currentState.incorrectAnswers + (correct ? 0 : 1);
+
+    this._state.update(s => s ? {
+      ...s,
+      attempts: newAttempts,
+      incorrectAnswers: newIncorrect
+      // consecutiveCorrect NO cambia
+    } : null);
+
+    this._emitEvent({
+      type: correct ? 'answer-correct' : 'answer-incorrect',
+      gameId: currentState.gameId,
+      timestamp: Date.now(),
+      payload: { level: currentState.level, streakBroken: false, softAttempt: true }
+    });
+  }
+
+  /**
    * Registra que se usó una ayuda/pista.
    * Emite evento `help-used` para insignias de esfuerzo.
    */
@@ -431,6 +473,7 @@ export class GameSessionService implements OnDestroy {
     this._eventListeners.clear();
     this.events.complete();
     this._state.set(null);
+    this._finished.set(null);
     this._config = null;
     this._pausedAt.set(null);
   }

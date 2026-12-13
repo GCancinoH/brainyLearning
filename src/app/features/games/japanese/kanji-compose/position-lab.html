@@ -50,17 +50,22 @@
 <!-- ============ BANDEJA ============ -->
 <div class="lab-bandeja">
   @for (pieza of bandeja(); track pieza.trayId) {
-    <div
+    <button
+      type="button"
       class="lab-pieza"
       [class.lab-pieza--en-mano]="enMano()?.trayId === pieza.trayId"
       cdkDrag
       [cdkDragData]="pieza"
       (cdkDragEnded)="onDragEnded($event, pieza)"
       (click)="onTap(pieza)"
+      (keydown.enter)="onTap(pieza)"
+      (keydown.space)="onTap(pieza); $event.preventDefault()"
+      [attr.aria-label]="'Pieza ' + pieza.meaningTts"
+      [attr.aria-pressed]="enMano()?.trayId === pieza.trayId"
     >
       <span class="lab-pieza-kanji" lang="ja">{{ pieza.kanji }}</span>
       <span class="lab-pieza-emoji">{{ pieza.emoji }}</span>
-    </div>
+    </button>
   }
 </div>
 

@@ -790,6 +790,18 @@ export function buildGuessProblem(target: KanjiComposition, rng: Rng = Math.rand
     ...(GUESS_EXTRA[target.id] ?? []),
   ].filter((o, i, todas) => todas.findIndex(q => q.emoji === o.emoji) === i);
 
+  // KC-16: guarda para asegurar al menos 2 opciones (elección real).
+  if (opciones.length < 2) {
+    const extra = KANJI_COMPOSITIONS
+      .filter(c => c.id !== target.id)
+      .map(c => ({ emoji: c.emoji, significado: c.meaning }))
+      .filter((o, i, todas) => todas.findIndex(q => q.emoji === o.emoji) === i);
+    for (const e of extra) {
+      if (opciones.length >= 2) break;
+      if (!opciones.some(o => o.emoji === e.emoji)) opciones.push(e);
+    }
+  }
+
   return { objetivo: target, piezas, opciones: shuffle(opciones, rng) };
 }
 
@@ -994,7 +1006,15 @@ const PIECE_TABLE: Record<string, KanjiPiece> = Object.values(P).reduce<Record<s
 
 /** Datos de una pieza a partir de su kanji. Si el kanji no está en la tabla, se degrada. */
 export function pieceData(kanji: string): KanjiPiece {
-  return PIECE_TABLE[kanji] ?? { kanji, reading: '', pinyin: '', meaning: '', emoji: '❓' };
+  return PIECE_TABLE[kanji] ?? {
+    id: kanji,
+    kanji,
+    reading: '',
+    pinyin: '',
+    meaning: '',
+    meaningTts: '',
+    emoji: '❓',
+  };
 }
 
 // ============================================
@@ -1063,4 +1083,17 @@ export function shuffle<T>(items: T[], rng: Rng): T[] {
 export function pickLine(moment: SocraticMoment, rng: Rng = Math.random): string {
   const pool = SOCRATIC_LINES[moment];
   return pool[Math.floor(rng() * pool.length)]!;
+}
+
+/**
+ * Elige una línea socrática y devuelve tanto el índice como el texto.
+ * Garantiza que texto y audio (que usa el mismo índice) estén sincronizados (KC-13).
+ */
+export function pickSocraticLine(
+  moment: SocraticMoment,
+  rng: Rng = Math.random,
+): { index: number; text: string } {
+  const pool = SOCRATIC_LINES[moment];
+  const index = Math.floor(rng() * pool.length);
+  return { index, text: pool[index]! };
 }
